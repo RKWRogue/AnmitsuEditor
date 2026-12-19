@@ -1,0 +1,4442 @@
+<!doctype html>
+<!--
+餡蜜工房 v1.0　公開初版・2ファイル版
+
+  本ツールの実装には生成AIを活用しています。
+  可能な限り意図した動作になっているかを検証していますが、不具合等がありましたらご容赦ください。
+
+  index.html  ：HTML/CSS・譜面解析エンジン・UI/画像出力
+  charts.js   ：登録譜面データ・楽曲の表示順
+
+  ★ 譜面の追加・曲順変更は charts.js のみを編集します。
+    - window.AnmitsuCatalogOrder ：楽曲IDを表示順に並べたリスト
+    - window.AnmitsuCatalog      ：楽曲ごとの譜面情報（id/title/label/difficulty/chart）
+    - 追加する曲の id は既存曲と重複させず、両方に同じ id を登録します。
+    - chart の作成に使える関数は AnmitsuEngine.extractChart(htmlText)。
+      この関数は index.html 内の【ENGINE】に定義されています。
+      ※TextageのHTMLを読み込むUIはないため、開発者ツール等から呼び出してください。
+
+  ★ HTML・JSのファイル名／場所
+    index.html と charts.js を必ず同じフォルダーに置いてください。
+    GitHub Pages に公開する場合も、同じディレクトリにアップロードします。
+    オフラインでも読み込み可能です。サーバーや外部ライブラリは必要ありません。
+
+  譜面の出典：Textage https://textage.cc/score/
+-->
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>餡蜜工房 — IIDXDP 譜面研究ツール</title>
+  <style>
+    /* =============================================================
+       CSS：基本色 → レイアウト → 詳細設定 → 操作ガイド
+       画面の文字・色を変えるなら、この区画を編集します。
+       セレクタと表示内容は v1.0 から変更していません。
+       ============================================================= */
+:root {
+  color-scheme:dark;
+  --bg:#0b1020;
+  --panel:#161e32;
+  --panel2:#10182a;
+  --line:#33405b;
+  --text:#eef2ff;
+  --muted:#a8b8d4;
+  --accent:#91edcd;
+  --orange:#ffcd91;
+  --danger:#ff858e;
+  --blue:#8fc2ff
+}
+* {
+  box-sizing:border-box
+}
+html,body {
+  margin:0;
+  font-family:system-ui,-apple-system,"Hiragino Kaku Gothic ProN",Meiryo,sans-serif;
+  background:var(--bg);
+  color:var(--text)
+}
+body {
+  min-width:670px
+}
+button,input,select {
+  font:inherit
+}
+button {
+  background:#263450;
+  border:1px solid #455778;
+  color:var(--text);
+  padding:8px 13px;
+  border-radius:8px;
+  cursor:pointer
+}
+button:hover:not(:disabled) {
+  border-color:var(--accent);
+  background:#30405f
+}
+button:disabled {
+  opacity:.45;
+  cursor:not-allowed
+}
+button.primary {
+  background:#145e52;
+  border-color:#248b78;
+  font-weight:700
+}
+button.primary:hover:not(:disabled) {
+  background:#207f6f
+}
+button.ghost {
+  background:transparent
+}
+button.small {
+  padding:4px 9px;
+  font-size:12px
+}
+input[type=number],select {
+  background:#0b1324;
+  border:1px solid #4a5975;
+  border-radius:6px;
+  padding:6px 8px;
+  color:var(--text);
+  min-width:0;
+  width:86px
+}
+input[type=checkbox] {
+  accent-color:#55ceb0
+}
+label {
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  color:var(--muted);
+  font-size:12px;
+  font-weight:600
+}
+label.inline {
+  flex-direction:row;
+  align-items:center;
+  gap:8px
+}
+header {
+  padding:24px clamp(18px,4vw,52px) 20px;
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(120deg,#182640,#132337 65%,#102e2b)
+}
+h1 {
+  font-size:26px;
+  letter-spacing:.03em;
+  margin:0 0 6px
+}
+header p {
+  font-size:13px;
+  color:#c1d5e4;
+  margin:0
+}
+.shell {
+  padding:18px clamp(12px,2.5vw,44px) 48px;
+  max-width:1640px;
+  margin:auto
+}
+.toolbar,.controls,.more-controls {
+  display:flex;
+  align-items:end;
+  gap:11px;
+  flex-wrap:wrap
+}
+.toolbar {
+  margin-bottom:13px
+}
+.info {
+  font-size:13px;
+  background:#111e32;
+  color:#bed0df;
+  border-radius:9px;
+  padding:11px 14px;
+  line-height:1.65;
+  min-height:38px
+}
+.info.error {
+  background:#43242d;
+  color:#ffd4d7
+}
+.info.success {
+  background:#153a37;
+  color:#bcf3df
+}
+.info.warning {
+  background:#3c3222;
+  color:#ffe4a9
+}
+.card {
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:13px;
+  padding:16px;
+  margin-top:14px
+}
+.section-title {
+  font-size:16px;
+  font-weight:750;
+  margin:0 0 12px;
+  letter-spacing:.02em
+}
+.controls {
+  align-items:end
+}
+.more-controls {
+  margin-top:12px;
+  padding-top:11px;
+  border-top:1px solid #2c3750
+}
+.controls label:first-child {
+  margin-left:0
+}
+.controls .separator {
+  height:38px;
+  width:1px;
+  background:#42506c;
+  margin:0 4px
+}
+.pill {
+  border:1px solid #3c5069;
+  border-radius:20px;
+  padding:7px 11px;
+  font-size:12px;
+  color:#cad7e8;
+  background:#152239
+}
+.pill strong {
+  color:#a1efdd
+}
+.note {
+  font-size:12px;
+  color:var(--muted)
+}
+.statusline {
+  display:flex;
+  gap:9px;
+  flex-wrap:wrap;
+  margin-top:14px
+}
+.canvas-area {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:14px;
+  margin-top:14px
+}
+.canvas-card {
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:13px;
+  min-width:0
+}
+.canvas-header {
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:8px;
+  margin:0 0 8px
+}
+.canvas-header h2 {
+  font-size:15px;
+  margin:0
+}
+.canvas-header span {
+  font-size:11px;
+  color:var(--muted)
+}
+.chart-scroll {
+  overflow:auto;
+  max-height:69vh;
+  min-height:220px;
+  border:1px solid #3c4b68;
+  border-radius:8px;
+  background:#0b1425;
+  scrollbar-color:#526381 #0b1425
+}
+.chart-scroll svg {
+  display:block;
+  margin:auto;
+  min-width:500px
+}
+.legend {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:14px;
+  margin-top:10px;
+  color:var(--muted);
+  font-size:12px
+}
+.swatch {
+  display:inline-block;
+  width:12px;
+  height:9px;
+  border-radius:2px;
+  margin-right:4px
+}
+.lower {
+  display:grid;
+  grid-template-columns:minmax(290px,.85fr) minmax(300px,1.15fr);
+  gap:14px
+}
+.details {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px
+}
+.detailbox {
+  background:var(--panel2);
+  border:1px solid #384967;
+  border-radius:9px;
+  padding:12px;
+  font-size:13px
+}
+.detailbox strong {
+  color:#d5fff1
+}
+.detailbox p {
+  margin:7px 0;
+  color:#c7d4e6;
+  line-height:1.6
+}
+.detailbox input {
+  width:102px
+}
+.detailbox .foot {
+  font-size:11px;
+  color:var(--muted)
+}
+.table-wrap {
+  max-height:300px;
+  overflow:auto;
+  border-radius:7px;
+  border:1px solid #33415f
+}
+table {
+  border-collapse:collapse;
+  width:100%;
+  font-size:12px
+}
+th,td {
+  padding:6px 8px;
+  text-align:right;
+  border-bottom:1px solid #29364e;
+  white-space:nowrap
+}
+th {
+  position:sticky;
+  top:0;
+  background:#22314b;
+  color:#bdcee0
+}
+th:first-child,td:first-child {
+  text-align:left
+}
+tr {
+  cursor:pointer
+}
+tbody tr:hover {
+  background:#2b3e55
+}
+tbody tr.sel {
+  background:#254d4d
+}
+tr.discarded {
+  color:#ffbd8a
+}
+td.err {
+  color:#ffb3a8
+}
+td.changed {
+  color:#a7eede
+}
+.empty {
+  padding:65px 12px;
+  text-align:center;
+  color:#829ab9;
+  font-size:13px
+}
+.warn {
+  font-size:12px;
+  color:#ffdaaf;
+  line-height:1.6
+}
+.tiny {
+  font-size:11px;
+  color:#9cabc6
+}
+#loadHTML,#loadProject {
+  display:none
+}
+@media(max-width:1000px) {
+  .lower {
+    grid-template-columns:1fr
+  }
+  .canvas-area {
+    gap:8px
+  }
+  .canvas-card {
+    padding:8px
+  }
+  .shell {
+    padding-left:12px;
+    padding-right:12px
+  }
+}
+@media(max-width:720px) {
+  .canvas-area {
+    display:block
+  }
+  .canvas-card+.canvas-card {
+    margin-top:12px
+  }
+  body {
+    min-width:0
+  }
+  .chart-scroll {
+    max-height:50vh
+  }
+  .details {
+    grid-template-columns:1fr
+  }
+}
+.setup-grid {
+  display:grid;
+  grid-template-columns:minmax(400px,1.38fr) minmax(290px,1fr);
+  gap:16px;
+  align-items:stretch
+}
+.setup-panel {
+  background:#10192c;
+  border:1px solid #344560;
+  border-radius:10px;
+  padding:15px;
+  min-width:0
+}
+.setup-panel h3 {
+  margin:0 0 12px;
+  font-size:13px;
+  color:#cde8ec
+}
+.setup-subheading {
+  margin:16px 0 8px;
+  color:#9fbed1;
+  font-size:12px;
+  font-weight:700
+}
+.setup-grid .controls {
+  gap:9px;
+  align-items:end
+}
+.setup-grid label {
+  min-width:80px
+}
+.range-row {
+  display:flex;
+  gap:9px;
+  flex-wrap:wrap;
+  align-items:end
+}
+.range-row input {
+  width:88px
+}
+.range-row label {
+  flex:0 1 auto
+}
+.advanced-settings {
+  margin-top:14px;
+  border:1px solid #3a5270;
+  border-radius:10px;
+  padding:10px 13px;
+  background:#111f35
+}
+.advanced-settings>summary {
+  font-size:13px;
+  font-weight:700;
+  color:#dbedff;
+  cursor:pointer
+}
+.advanced-group {
+  margin-top:10px;
+  border:1px solid #324663;
+  border-radius:8px;
+  padding:9px 12px;
+  background:#14243b
+}
+.advanced-group>summary {
+  font-size:13px;
+  color:#bcdfdc;
+  cursor:pointer
+}
+.advanced-group[open]>summary {
+  font-weight:700
+}
+.advanced-group .more-controls {
+  margin-top:8px
+}
+.summary-table {
+  width:100%;
+  border-collapse:collapse;
+  font-size:12px
+}
+.summary-table tr {
+  cursor:default
+}
+.summary-table td {
+  padding:6px 5px;
+  border-bottom:1px solid #2a3952;
+  white-space:normal
+}
+.summary-table td:first-child {
+  text-align:left;
+  color:#adbfdb;
+  width:44%
+}
+.summary-table td:last-child {
+  text-align:right;
+  color:#e5f5f2;
+  font-weight:600
+}
+.summary-table tr:hover {
+  background:none
+}
+.setup-actions {
+  display:flex;
+  gap:8px;
+  align-items:center;
+  flex-wrap:wrap;
+  margin-top:16px
+}
+#editStatus {
+  font-size:12px;
+  color:#a9cbbf;
+  line-height:1.45;
+  margin-top:11px
+}
+#editStatus.dirty {
+  color:#ffd79b
+}
+.range-help {
+  font-size:11px;
+  color:#9db4cf;
+  line-height:1.5;
+  margin-top:7px
+}
+@media(max-width:1080px) {
+  .setup-grid {
+    grid-template-columns:1fr
+  }
+}
+#mobileGuide {
+  display:none;
+  font-size:12px;
+  color:#c9dcef;
+  background:#192a3c;
+  border:1px solid #466078;
+  border-radius:9px;
+  padding:9px 13px;
+  margin:12px 0;
+  line-height:1.6
+}
+@media (pointer:coarse) {
+  #mobileGuide {
+    display:block
+  }
+  button,select,input {
+    min-height:40px
+  }
+}
+@media (max-width:1070px) {
+  .canvas-area {
+    display:block
+  }
+  .canvas-card+.canvas-card {
+    margin-top:12px
+  }
+}
+@media (max-width:680px) {
+  header {
+    padding:18px 14px 13px
+  }
+  h1 {
+    font-size:21px
+  }
+  .shell {
+    padding:10px 9px 28px
+  }
+  .card {
+    padding:11px
+  }
+  .setup-panel {
+    padding:10px
+  }
+  .range-row {
+    gap:6px
+  }
+  .chart-scroll {
+    max-height:52vh
+  }
+  .canvas-header {
+    display:block
+  }
+  .canvas-header span {
+    display:block;
+    margin-top:5px;
+    line-height:1.5
+  }
+  .toolbar {
+    gap:7px
+  }
+  .toolbar button {
+    font-size:12px
+  }
+}
+#message {
+  height:65px;
+  min-height:65px;
+  overflow:auto;
+  white-space:pre-line
+}
+#editStatus {
+  height:43px;
+  overflow:auto
+}
+#stats {
+  min-height:146px
+}
+#warnings {
+  white-space:pre-line;
+  min-height:62px;
+  max-height:178px;
+  overflow:auto;
+  background:#111b2b;
+  border:1px solid #32445e;
+  border-radius:8px;
+  padding:10px 12px
+}
+#statsDetail {
+  max-height:296px;
+  overflow:auto
+}
+.summary-table--detail {
+  font-size:12px
+}
+#resultDetails {
+  min-width:0
+}
+.display-range-card {
+  margin-top:14px;
+  margin-bottom:0;
+  padding-top:13px;
+  padding-bottom:13px
+}
+.display-range-card .section-title {
+  margin-bottom:7px
+}
+.display-range-card .range-help {
+  margin:7px 0 0
+}
+.export-toggle {
+  white-space:nowrap;
+  align-self:center
+}
+.mask-controls {
+  height:92px;
+  overflow:auto;
+  padding:5px 0 7px;
+  border-top:1px solid #2b3c54;
+  margin-top:8px
+}
+.mask-caption {
+  font-size:11px;
+  line-height:1.5;
+  color:#acc3d8
+}
+.mask-caption strong {
+  color:#ffe0a8
+}
+.mask-editor {
+  display:flex;
+  gap:6px;
+  align-items:center;
+  flex-wrap:wrap;
+  margin-top:5px;
+  min-height:39px
+}
+.mask-editor>span {
+  font-size:11px;
+  color:#ffe0a8;
+  min-width:63px
+}
+.mask-editor label {
+  font-size:10px;
+  flex-direction:row;
+  align-items:center;
+  gap:3px
+}
+.mask-editor input {
+  width:86px;
+  padding:3px 5px;
+  font-size:12px
+}
+.mask-editor button {
+  padding:3px 7px;
+  font-size:11px
+}
+@media(max-width:680px) {
+  .mask-controls {
+    height:114px
+  }
+  .mask-editor {
+    row-gap:3px
+  }
+}
+.png-settings {
+  position:relative;
+  align-self:center;
+  border:1px solid #455778;
+  border-radius:8px;
+  padding:8px 12px;
+  background:#17243a;
+  color:#cfe5f0;
+  font-size:12px
+}
+.png-settings summary {
+  cursor:pointer;
+  font-weight:650;
+  white-space:nowrap
+}
+.png-settings[open] {
+  width:min(100%,350px)
+}
+.png-settings-inner {
+  padding-top:9px;
+  display:flex;
+  gap:9px;
+  flex-wrap:wrap;
+  align-items:center
+}
+.png-settings-inner .tiny {
+  margin:0;
+  line-height:1.4
+}
+.rights-footer {
+  margin-top:26px;
+  border-top:1px solid #33405b;
+  padding:14px 0;
+  color:#aabbd0;
+  line-height:1.85;
+  font-size:11px
+}
+.rights-footer a {
+  color:#9fe4ca
+}
+.hamburger-group>summary {
+  color:#899bb1;
+  font-weight:500
+}
+.hamburger-group .tiny {
+  color:#8495ad;
+  margin:9px 0 0;
+  line-height:1.6
+}
+label:has(> input:disabled) {
+  opacity:.48
+}
+.mask-controls {
+  height:auto;
+  min-height:68px;
+  overflow:visible
+}
+@media(max-width:680px) {
+  .mask-controls {
+    height:auto;
+    min-height:74px
+  }
+}
+.preview-hint {
+  padding:62px 14px;
+  text-align:center;
+  color:#9db7d4;
+  line-height:1.8;
+  font-size:13px
+}
+/* v1.0 beginner-first public UI */
+    [hidden] {
+  display:none!important
+}
+body {
+  font-size:15px
+}
+h1 {
+  font-size:30px
+}
+header p {
+  font-size:15px
+}
+.section-title {
+  font-size:19px
+}
+.setup-panel h3 {
+  font-size:15px
+}
+.setup-grid {
+  grid-template-columns:minmax(0,1.5fr) minmax(270px,.82fr)
+}
+.controls label,.range-row label,.more-controls label {
+  font-size:14px
+}
+button {
+  font-size:15px
+}
+label {
+  font-size:14px
+}
+.info {
+  font-size:14px;
+  min-height:0
+}
+#message {
+  height:auto;
+  min-height:44px;
+  max-height:120px;
+  overflow:auto
+}
+.note,.tiny {
+  font-size:13px
+}
+.rights-footer {
+  font-size:13px;
+  line-height:1.9
+}
+.canvas-header h2 {
+  font-size:17px
+}
+.canvas-header span {
+  font-size:13px
+}
+.setup-actions button {
+  white-space:nowrap
+}
+.setup-actions {
+  margin-top:18px
+}
+.setup-actions #generate {
+  padding:11px 20px;
+  font-size:16px
+}
+.release-toolbar {
+  background:#111f32;
+  border:1px solid #37536b;
+  border-radius:12px;
+  padding:14px;
+  align-items:center;
+  gap:13px
+}
+.song-picker {
+  flex:1 1 390px;
+  min-width:230px;
+  color:#dcece8;
+  font-weight:750
+}
+#songSelect {
+  width:100%;
+  font-size:16px;
+  min-height:43px;
+  border-color:#4a7273
+}
+#exportPNG {
+  min-height:43px
+}
+.export-extra {
+  font-size:13px;
+  white-space:nowrap
+}
+.quick-guide {
+  position:relative;
+  max-width:100%
+}
+.quick-guide summary {
+  cursor:pointer;
+  font-size:14px;
+  color:#c5e4f0;
+  border:1px solid #3e526d;
+  border-radius:8px;
+  padding:10px
+}
+.quick-guide .guide-content {
+  position:absolute;
+  z-index:15;
+  right:0;
+  top:calc(100% + 8px);
+  width:min(410px,90vw);
+  background:#1b2d41;
+  border:1px solid #59738a;
+  box-shadow:0 18px 45px #0009;
+  border-radius:10px;
+  padding:16px;
+  font-size:14px;
+  line-height:1.7
+}
+.guide-content ol {
+  margin:5px 0 14px;
+  padding-left:23px
+}
+.guide-content p {
+  margin:5px 0 12px
+}
+.advanced-settings {
+  margin-top:14px
+}
+.advanced-settings>summary {
+  font-size:14px
+}
+.mask-controls {
+  display:none
+}
+#editStatus:empty {
+  display:none
+}
+#editStatus {
+  height:auto;
+  min-height:0;
+  margin-top:8px
+}
+.display-range-card {
+  padding:14px 16px
+}
+.range-row {
+  align-items:center
+}
+.nav-btn {
+  margin-top:13px;
+  font-size:13px
+}
+.legend {
+  font-size:13px;
+  gap:14px
+}
+.legend [hidden] {
+  display:none!important
+}
+.extras-panel {
+  margin-top:12px;
+  background:#121c2e;
+  border:1px solid #30415c;
+  border-radius:10px;
+  padding:11px 14px
+}
+.extras-panel>summary {
+  cursor:pointer;
+  font-size:14px;
+  color:#bbcbdf
+}
+.extras-panel .extras-inner {
+  margin-top:12px
+}
+.extras-panel .warn {
+  font-size:13px;
+  line-height:1.65
+}
+.extras-panel .summary-table {
+  font-size:13px
+}
+.extras-panel .details {
+  margin-top:12px
+}
+#warningSummary.has-warning {
+  color:#ffce9e;
+  font-weight:750
+}
+.expert-editor {
+  opacity:.9
+}
+.expert-buttons {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:12px
+}
+@media(max-width:1080px) {
+  .setup-grid {
+    grid-template-columns:1fr
+  }
+}
+@media(max-width:680px) {
+  .release-toolbar {
+    padding:10px
+  }
+  .song-picker {
+    flex-basis:100%
+  }
+  #exportPNG {
+    flex:1
+  }
+  .quick-guide .guide-content {
+    right:-8px
+  }
+  .section-title {
+    font-size:17px
+  }
+  h1 {
+    font-size:23px
+  }
+  body {
+    font-size:14px
+  }
+}
+.guide-line-break {
+  display:block;
+  height:2px
+}
+.hidden-setting {
+  display:none!important
+}
+.review-tools {
+  padding:4px 0 8px
+}
+.review-top,.review-controls {
+  display:flex;
+  gap:10px;
+  align-items:center;
+  flex-wrap:wrap;
+  margin-bottom:9px
+}
+.review-top strong {
+  font-size:15px
+}
+.review-controls select {
+  width:auto;
+  min-width:175px;
+  flex:1 1 175px
+}
+.review-item {
+  background:#18273b;
+  border:1px solid #40516b;
+  padding:10px 13px;
+  border-radius:8px;
+  line-height:1.6;
+  font-size:14px;
+  min-height:48px
+}
+.technical-details {
+  margin-top:10px
+}
+.technical-details summary {
+  color:#97a9bf;
+  font-size:12px;
+  cursor:pointer
+}
+.technical-details .warn {
+  margin-top:7px
+}
+
+/* 「確認・微調整したいノーツ」におけるハイライト */
+.review-focus-halo { animation: review-halo-pulse 1.4s ease-in-out infinite; pointer-events:none; }
+@keyframes review-halo-pulse {
+  0%,100% { opacity: .75; stroke-width: 2.5; }
+  50% { opacity: 1; stroke-width: 4.5; }
+}
+.advanced-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; align-items:start; }
+.advanced-column { min-width:0; }
+.advanced-column .advanced-group { margin-top:10px; }
+.advanced-column #pngTarget { width:100%; min-width:210px; max-width:100%; }
+.advanced-column .advanced-group .more-controls>label:has(#pngTarget) { flex:1 1 100%; width:100%; }
+@media(max-width:920px) { .advanced-grid { grid-template-columns:1fr; gap:0; } }
+</style>
+</head>
+<body>
+<!-- 【HTML UI】見出し・表示名を変更するなら、この付近を編集 -->
+<header><h1>餡蜜工房 v1.0 <span style="font-size:13px;color:#94ddc8;font-weight:500">/ IIDX DP anmitsu editor</span></h1><p>IIDX DP の譜面の餡蜜化、打鍵タイミング研究のためのツール</p></header>
+<main class="shell">
+  <!-- 【HTML UI】曲選択、PNG保存、操作ガイド -->
+  <div class="toolbar release-toolbar">
+    <label class="song-picker">楽曲を選択
+      <select id="songSelect" aria-label="分析する譜面を選択"><option value="">譜面を選んでください</option></select>
+    </label>
+    <button id="exportPNG" class="primary" disabled>譜面画像を保存</button>
+    <details class="quick-guide"><summary>使い方・キー操作</summary>
+      <div class="guide-content"><strong>使い方は3ステップ</strong><ol><li>曲と配置を選択</li><li>「餡蜜生成」をクリック</li><li>右の譜面をマウスドラッグで直して、譜面画像を保存</li></ol>
+      <strong>手動操作</strong><p>ノーツをマウスドラッグ＝移動<span class="guide-line-break"></span>Ctrl＋マウスドラッグ＝16分間隔移動<span class="guide-line-break"></span>Alt＋マウスドラッグ＝24分間隔移動<span class="guide-line-break"></span>Shift＋Ctrl・Alt＝周辺ノーツへ吸着<span class="guide-line-break"></span>Delete＝捨てノーツ指定<span class="guide-line-break"></span>Alt＋空白クリック＝空押しノーツ追加</p><p>餡蜜後の譜面の「餡蜜解除」バーをマウスドラッグすると、その区間は元譜面に戻ります。選択してDeleteで削除できます。<span class="guide-line-break"></span>Ctrl＋Z＝Undo<span class="guide-line-break"></span>Ctrl＋Y＝Redo</p></div>
+    </details>
+  </div>
+  <div id="mobileGuide" role="note">スマートフォンでは譜面の閲覧と譜面画像の保存ができます。細かなノーツ移動はPCのマウス操作を推奨します。</div>
+  <div id="message" role="status" class="info">曲を選び、餡蜜生成を押してください。</div>
+  <!-- 【HTML UI】配置・生成条件の基本／詳細設定 -->
+  <section class="card" aria-label="譜面の情報・設定">
+    <div class="section-title">譜面と餡蜜の設定</div>
+    <div class="setup-grid">
+      <div class="setup-panel">
+        <h3>基本設定</h3>
+        <div class="controls">
+          <label>譜面の配置
+            <select id="playOption" style="width:160px">
+              <option>OFF/OFF</option><option>MIR/OFF</option><option>OFF/MIR</option><option>MIR/MIR</option>
+              <option>OFF/OFF, FLIP</option><option>MIR/OFF, FLIP</option><option>OFF/MIR, FLIP</option><option>MIR/MIR, FLIP</option>
+            </select>
+          </label>
+          <label>餡蜜の間隔
+            <select id="gridMode" style="width:102px"><option value="8">8分</option><option value="6">6分</option></select>
+          </label>
+          <label title="譜面の縦方向の表示間隔を変更します。×2で2倍に広げ、×0.5で半分に狭めます。時間そのものは変わりません。">表示倍率
+            <select id="bpmMultiplier" style="width:146px"><option value="0.5">×0.5（狭める）</option><option value="1" selected>×1（通常）</option><option value="2">×2（広げる）</option></select>
+          </label>
+        </div>
+        <details class="advanced-settings" id="advancedSettings">
+          <summary>⚙ 詳細設定を開く</summary>
+          <p class="tiny">普段は上の基本設定だけで生成できます。各カテゴリを開くと詳細を調整できます。</p>
+          <div class="advanced-grid">
+            <div class="advanced-column">
+          <details class="advanced-group"><summary>餡蜜生成方法・判定許容範囲</summary><div class="more-controls">
+            <label>許容ずれ（GOOD 幅、 ±ms） <input type="number" id="margin" value="116" min="1" max="200" step="1"></label>
+            <label class="inline"><input type="checkbox" id="shortCnAsTap">短いCNを単ノーツ扱い</label>
+            <label id="shortCnMaxLabel">短CNの上限（ms）<input type="number" id="shortCnMaxMs" value="60" min="1" max="180" step="5" disabled></label>
+          </div></details>
+          <details class="advanced-group"><summary>隣接皿・無理皿の対処（実験的）</summary><div class="more-controls">
+            <label class="inline"><input type="checkbox" id="autoScratch">無理皿を自動補正（実験的）</label>
+            <label style="min-width:220px">隣接皿として許す鍵盤（2P側基準）<input type="text" id="adjacentScratch" value="7S,6S,67S,5S" style="width:220px" aria-describedby="adjacentScratchHelp"></label>
+            <p class="tiny" id="adjacentScratchHelp" style="margin:0">S＝皿。7S＝7鍵＋皿、67S＝6・7鍵＋皿の同時押し。1P側は左右反転して判定します。</p>
+            <label>無理皿の配置方針<select id="scratchStrategy" style="width:162px"><option value="auto">自動（早皿／遅皿を比較）</option><option value="early">早皿優先</option><option value="late">遅皿優先</option></select></label>
+          </div></details>
+          <details class="advanced-group hamburger-group"><summary>ハンバーガー理論の閾値</summary>
+            <p class="tiny">自動生成では、下記の割合制限と残り時間制限を<strong>両方満たす（AND）</strong>必要があります。実機の判定そのものではありません。</p><div class="more-controls">
+            <label>許容割合 (%) <input type="number" id="hamburgerFraction" value="50" min="0" max="100" step="5" title="同レーンのAから次のBまでの時間差の何%までAを上寄せしてよいか"></label>
+            <label>後続ノーツとの最低間隔 (ms) <input type="number" id="hamburgerWarnMs" value="100" min="0" max="500" step="5"></label>
+          </div></details>
+            </div>
+            <div class="advanced-column">
+          <details class="advanced-group"><summary>表示と譜面画像出力</summary><div class="more-controls">
+            <label class="hidden-setting">最大表示小節数<input type="number" id="maxVisibleBars" value="32" step="1" min="1" max="32"></label>
+            <label class="inline"><input type="checkbox" id="showDeltas" checked>画面上にずれ量を表示</label>
+            <label class="inline"><input type="checkbox" id="pngShowDeltas">譜面画像にずれ量を表示</label>
+            <label class="inline"><input type="checkbox" id="exportDimOutside">対象外範囲を暗くする</label>
+            <label>譜面画像の保存スタイル<select id="pngTarget"><option value="comparison" selected>元譜面と餡蜜譜面を横並び</option><option value="original">元譜面のみ</option><option value="result">餡蜜譜面のみ</option></select></label>
+          </div></details>
+          <details class="advanced-group"><summary>空押し・手動編集補助</summary><div class="more-controls">
+            <label title="同じレーンの元譜面の実ノーツとの時間差を判定します。空押し同士は警告しません。">空押しと元譜面ノーツの警告距離（±ms）<input type="number" id="airWarnMs" value="500" min="0" max="1500" step="25"></label>
+            <label title="Shift＋Ctrl／Shift＋Altを押しながらマウスドラッグする際、近くの別レーンノーツに吸着する距離です。値が大きいほど離れた位置から吸着します。">吸着距離（px）<input type="number" id="magnetPx" value="12" min="2" max="40" step="1"></label>
+            <label title="修飾キーを押さない自由マウスドラッグ時の、タイミングの丸め単位です。5msなら5ms刻みで移動します。">マウスドラッグの刻み（ms）<select id="snapMs"><option value="0">なし</option><option value="1">1</option><option value="5" selected>5</option><option value="10">10</option><option value="25">25</option></select></label>
+          </div></details>
+            </div>
+          </div>
+        </details>
+        <div class="setup-actions"><button id="generate" class="primary" disabled>餡蜜生成</button><button id="undo" class="ghost small" title="Ctrl+Z" disabled>↶ Undo</button><button id="redo" class="ghost small" title="Ctrl+Y / Ctrl+Shift+Z" disabled>↷ Redo</button><button id="reset" class="ghost small" disabled title="表示中の小節を元譜面の時刻に戻します">選択範囲を元に戻す</button></div>
+        <div id="editStatus"></div>
+      </div>
+      <div class="setup-panel">
+        <h3>譜面情報</h3>
+        <div id="stats"><div class="pill">譜面未読み込み</div></div>
+      </div>
+    </div>
+  </section>
+  <!-- 【HTML UI】表示する小節：生成範囲ではなく表示窓 -->
+  <section class="card display-range-card" aria-label="表示する小節">
+    <div class="section-title">表示する小節</div>
+        <div class="range-row">
+          <label>開始小節 <input type="number" id="startBar" value="1" step="1" min="0"></label>
+          <label>終了小節 <input type="number" id="endBar" value="4" step="1" min="0"></label>
+          <button class="ghost small nav-btn" id="prevBars" disabled>← 前の小節</button>
+          <button class="ghost small nav-btn" id="nextBars" disabled>次の小節 →</button>
+        </div>
+
+  </section>
+  <!-- 【HTML UI】元譜面・餡蜜後譜面のSVG描画先 -->
+  <section class="canvas-area" aria-label="譜面比較">
+    <div class="canvas-card"><div class="canvas-header"><h2>元譜面</h2><span>参照用・変更不可</span></div><div class="mask-controls mask-placeholder" aria-hidden="true"></div><div id="originalScroll" class="chart-scroll"><div class="empty">譜面を読み込むと表示されます</div></div></div>
+    <div class="canvas-card"><div class="canvas-header"><h2>餡蜜後の譜面</h2><span>マウスドラッグでノーツ位置を調整できます</span></div>
+      <div class="mask-controls" aria-hidden="true"></div><div id="resultScroll" class="chart-scroll"><div class="empty">生成ボタンを押すと表示されます</div></div></div>
+  </section>
+  <div class="legend" id="legend" hidden>
+    <span id="skipLegend" hidden><span class="swatch" style="background:none;border:2px dashed #ffb26f"></span>捨てノーツ（譜面画像では非表示）</span>
+    <span id="airLegend" hidden><span class="swatch" style="background:#26bda5;border:1px solid #bcffe9"></span>空押し（「空」印・危険なら赤枠）</span>
+  </div>
+  <!-- 【HTML UI】要確認ノーツの巡回、注意点、数値編集 -->
+  <details class="extras-panel" id="detailsPanel"><summary id="warningSummary">詳しい生成結果・注意点を確認</summary>
+    <div class="extras-inner">
+      <div class="review-tools" id="reviewTools"><div class="review-top"><strong>確認・微調整したいノーツ</strong><span class="tiny" id="reviewCount"></span></div><div class="review-controls"><select id="reviewType" aria-label="確認対象"><option value="all">すべて</option><option value="hamburger">ハンバーガー理論への抵触のおそれ</option><option value="over">許容ずれ超過</option><option value="up">上寄せ</option><option value="large">要注意の大きな移動</option><option value="air">空押し警告</option></select><button id="reviewPrev" class="ghost small" type="button">← 前</button><button id="reviewNext" class="ghost small" type="button">次 →</button></div><div id="reviewItem" class="review-item">生成後に確認対象を表示します。</div></div><details class="technical-details"><summary>診断メッセージ</summary><div id="warnings" class="warn" role="status">譜面を選択してください。</div></details><div id="statsDetail" hidden></div>
+    </div>
+  </details>
+  <details class="extras-panel expert-editor" id="expertEditor"><summary>選択ノーツを数値で調整</summary>
+    <div class="details">
+      <div class="detailbox" id="selectedInfo">右側の譜面でノーツをクリックしてください。</div>
+      <div class="detailbox">
+        <label>選択ノーツのずれ量（ms）<input type="number" id="deltaInput" value="0" step="1" disabled></label>
+        <div class="expert-buttons"><button class="small" id="applyDelta" disabled>変更を適用</button><button class="small" id="resetNote" disabled>元位置へ戻す</button><button class="small" id="toggleSkip" disabled>捨てノーツにする</button></div>
+      </div>
+    </div>
+  </details>
+  <footer class="rights-footer">
+    <strong>餡蜜工房</strong> — 非公式譜面研究ツール（© 2026 餡蜜工房 / るーく）<br>
+    譜面情報の出典：<a href="https://textage.cc/score/" rel="noopener noreferrer" target="_blank">Textage</a><br>
+    beatmania IIDXおよび関連するゲーム・楽曲・譜面等の権利はそれぞれの権利者に帰属します。本ツールはKONAMIやTextageの公式サービスではありません。<br>
+    ツール独自のコード・UIに関する再利用条件は公開時に別途定めます。出典・権利表示は第三者の許諾や推薦を意味するものではありません。
+  </footer>
+</main>
+<script>
+/* ================================================================
+ * 【ENGINE】譜面を解読し、餡蜜を生成する内部エンジン
+ * 生成の基準を調整したい場合は defaults / optimizeSide / optimize を確認。
+ * Textageから得た文字列は「実行せずに」限定構文として解釈します。
+ * ================================================================ */
+/* Offline Textage chart reader + anmitsu optimizer. No network, no eval, no dependencies.
+ * Format implementation based on the bms2jsh.js supplied by the user.
+ * The source HTML is treated as DATA; none of its scripts are executed.
+ */
+(function(root) {
+  'use strict';
+  const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const DEFAULT_LEN = 384;
+  const isWord = c => !!c && /[\w$]/.test(c);
+  function skipSpace(s, pos) {
+    while (pos < s.length) {
+      if (/\s/.test(s[pos])) {
+        pos++;
+        continue;
+      }
+      if (s.startsWith('//', pos)) {
+        const e = s.indexOf('\n', pos);
+        pos = e < 0 ? s.length : e + 1;
+        continue;
+      }
+      if (s.startsWith('/*', pos)) {
+        const e = s.indexOf('*/', pos + 2);
+        pos = e < 0 ? s.length : e + 2;
+        continue;
+      }
+      if (s.startsWith('<!--', pos)) {
+        pos += 4;
+        continue;
+      }
+      if (s.startsWith('-->', pos)) {
+        pos += 3;
+        continue;
+      }
+      break;
+    }
+    return pos;
+  }
+  function matching(s, start) {
+    const brackets = { '[': ']', '{': '}', '(': ')' }, close = brackets[s[start]];
+    if (!close) throw Error('Bracket expected at ' + start);
+    const stack = [close];
+    let quote = null;
+    for (let i = start + 1; i < s.length; i++) {
+      const c = s[i];
+      if (quote) {
+        if (c === '\\') {
+          i++;
+          continue;
+        }
+        if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        quote = c;
+        continue;
+      }
+      if (brackets[c]) stack.push(brackets[c]);
+      else if (c === stack[stack.length - 1]) {
+        stack.pop();
+        if (!stack.length) return i;
+      }
+    }
+    throw Error('Incomplete brackets at ' + start);
+  }
+  function splitTop(s, separator = ',') {
+    const out = [];
+    let prev = 0, stack = [], quote = null;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (quote) {
+        if (c === '\\') {
+          i++;
+          continue;
+        }
+        if (c === quote) quote = null;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        quote = c;
+        continue;
+      }
+      if ('([{'.includes(c)) {
+        stack.push(c);
+        continue;
+      }
+      if (')]}'.includes(c)) {
+        stack.pop();
+        continue;
+      }
+      if (c === separator && stack.length === 0) {
+        out.push(s.slice(prev, i).trim());
+        prev = i + 1;
+      }
+    }
+    out.push(s.slice(prev).trim());
+    return out;
+  }
+  function parseExpr(raw, env) {
+    const s = raw.trim();
+    if (!s) return undefined;
+    if (s[0] === '[' && matching(s, 0) === s.length - 1) return splitTop(s.slice(1, -1)).map(v => parseExpr(v, env));
+    if (s[0] === '"' || s[0] === "'") {
+      if (s[0] === '"') return JSON.parse(s);
+      return s.slice(1, -1).replace(/\\'/g, "'").replace(/\\\\/g, '\\');
+    }
+    if (/^[-+]?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+    const ref = /^([\w$]+)(?:\[\s*(\d+)\s*\])?$/.exec(s);
+    if (ref) return ref[2] !== undefined ? (env[ref[1]] || [])[Number(ref[2])] : env[ref[1]];
+    if (/^\[\]$/.test(s)) return [];
+    return undefined;
+  }
+  function assign(statement, env) {
+    const s = statement.trim().replace(/^(?:var|let|const)\s+/, '');
+    if (!s || /^\w+\(.*\)$/.test(s)) return;
+    const inc = /^(\w+)(\+\+|--)$/.exec(s);
+    if (inc) {
+      env[inc[1]] = (env[inc[1]] || 0) + (inc[2] === '++' ? 1 : -1);
+      return;
+    }
+    const parts = splitTop(s, '=');
+    if (parts.length < 2) return;
+    const val = parseExpr(parts[parts.length - 1], env);
+    if (val === undefined) return;
+    for (let i = parts.length - 2; i >= 0; i--) {
+      const lhs = /^([\w$]+)(?:\[\s*(\d+)\s*\])?$/.exec(parts[i]);
+      if (!lhs) continue;
+      if (['__proto__', 'prototype', 'constructor'].includes(lhs[1])) continue;
+      if (lhs[2] !== undefined) {
+        if (Number(lhs[2]) > 10000) continue;
+        if (!Array.isArray(env[lhs[1]])) env[lhs[1]] = [];
+        env[lhs[1]][Number(lhs[2])] = val;
+      }
+
+      else env[lhs[1]] = val;
+    }
+  }
+  function condition(raw, env) {
+    const s = raw.trim();
+    if (s.startsWith('!')) return !condition(s.slice(1), env);
+    if (s.includes('||')) return s.split('||').some(v => condition(v, env));
+    if (s.includes('&&')) return s.split('&&').every(v => condition(v, env));
+    const match = /^([\w$]+)\s*(===|==|!==|!=)\s*(\d+|true|false|"[^"]*")$/.exec(s);
+    if (match) {
+      const lhs = env[match[1]], rhs = match[3] === 'true' ? true : match[3] === 'false' ? false : /^"/.test(match[3]) ? match[3].slice(1, -1) : Number(match[3]);
+      return match[2].includes('!') ? lhs !== rhs : lhs === rhs;
+    }
+    return !!env[s];
+  }
+  function runStatements(src, env) {
+    // Restricted interpreter for the data/if/else subset used in Textage chart definitions.
+    let p = 0;
+    let iterations = 0;
+    function one(start, execute) {
+      let i = skipSpace(src, start);
+      if (i >= src.length) return src.length;
+      if (src[i] === '{') {
+        const end = matching(src, i);
+        if (execute) runStatements(src.slice(i + 1, end), env);
+        return end + 1;
+      }
+      if (src.startsWith('if', i) && !isWord(src[i + 2])) {
+        let pos = skipSpace(src, i + 2);
+        if (src[pos] !== '(') return i + 2;
+        const parend = matching(src, pos), test = condition(src.slice(pos + 1, parend), env);
+        const thenStart = skipSpace(src, parend + 1);
+        let thenEnd = one(thenStart, execute && test);
+        let after = skipSpace(src, thenEnd);
+        if (src.startsWith('else', after) && !isWord(src[after + 4])) {
+          after = skipSpace(src, after + 4);
+          thenEnd = one(after, execute && !test);
+        }
+        return thenEnd;
+      }
+      if (src.startsWith('for', i) && !isWord(src[i + 3])) {
+        let pos = skipSpace(src, i + 3);
+        if (src[pos] === '(') {
+          const end = matching(src, pos), header = src.slice(pos + 1, end);
+          const bodyStart = skipSpace(src, end + 1), bodyEnd = one(bodyStart, false);
+          // Accept only bounded ln[i] integer loops, including i++ and i+=N; never execute imported JS.
+          // Do not execute arbitrary JavaScript from the imported HTML.
+          const spec = /^\s*([a-zA-Z_$]\w*)\s*=\s*(\d+)\s*;\s*\1\s*(<|<=)\s*(\d+)\s*;\s*(?:\1\s*\+=\s*(\d+)|\1\s*\+\+)\s*$/.exec(header);
+          const body = /^\s*([a-zA-Z_$]\w*)\[([a-zA-Z_$]\w*)\]\s*=\s*(\d+(?:\.\d+)?)\s*;?\s*$/.exec(src.slice(bodyStart, bodyEnd));
+          if (execute && spec && body && spec[1] === body[2] && ['ln'].includes(body[1])) {
+            const start = Number(spec[2]), bound = Number(spec[4]), step = Number(spec[5] || 1), max = spec[3] === '<=' ? bound : bound - 1;
+            if (step > 0 && max < 10000 && start <= max) {
+              if (!Array.isArray(env[body[1]])) env[body[1]] = [];
+              for (let j = start; j <= max; j += step)env[body[1]][j] = Number(body[3]);
+            }
+          }
+          return bodyEnd;
+        }
+      }
+      let quote = null, depth = 0, j = i;
+      for (; j < src.length; j++) {
+        const c = src[j];
+        if (quote) {
+          if (c === '\\') {
+            j++;
+            continue;
+          }
+          if (c === quote) quote = null;
+          continue;
+        }
+        if (c === '"' || c === "'") {
+          quote = c;
+          continue;
+        }
+        if ('(['.includes(c)) depth++;
+        else if (')]'.includes(c)) depth--;
+        if ((c === ';' && depth === 0) || c === '}' && depth === 0) break;
+      }
+      if (execute) assign(src.slice(i, j), env);
+      return j < src.length && src[j] === ';' ? j + 1 : j;
+    }
+    while (p < src.length) {
+      const next = one(p, true);
+      if (next <= p) break;
+      p = next;
+      if (++iterations > 100000) throw Error('Too many chart statements');
+    }
+  }
+  function findSource(html) {
+    const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)];
+    const chart = scripts.map(x => x[1]).find(x => /\bmeasure\s*=/.test(x) && /\b(?:sp|dp)\s*(?:=|\[)/.test(x));
+    if (!chart) throw Error('譜面定義スクリプトが見つかりません。Textageの譜面ページを「HTMLのみ」または「Webページ、完全」で保存したファイルを指定してください。');
+    return chart.replace(/^\s*<!--/, '').replace(/\/\/-->\s*$/, '');
+  }
+  function readTitle(html, key) {
+    const re = new RegExp('\\b' + key + '\\s*=\\s*"([^"\\r\\n]*)"');
+    const m = re.exec(html);
+    return m ? m[1] : '';
+  }
+  function getUrlOption(html) {
+    const m = html.match(/<!--\s*saved from url=\([^)]*\)[^\s]+\?([^\s<]+)\s*-->/i);
+    if (m) return m[1];
+    const metadata = html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i);
+    const typ = metadata?.[1]?.match(/ScoreType:\s*\[(DP|SP)\s+(LEGGENDARIA|ANOTHER|HYPER|NORMAL)\]/i);
+    if (typ) {
+      const difficulty = { LEGGENDARIA: 'X', ANOTHER: 'A', HYPER: 'H', NORMAL: 'L' }[typ[2].toUpperCase()];
+      return (typ[1].toUpperCase() === 'DP' ? 'D' : '1') + difficulty + 'C00';
+    }
+    return 'DXC00';
+  }
+  // Textageの譜面定義部分を、安全な限定構文として読み取る。
+  function parseRawData(html) {
+    const option = getUrlOption(html);
+    const c1 = option.charAt(0).toUpperCase();
+    const c2 = option.charAt(1).toUpperCase();
+    const env = {      
+k: !['D', 'L', 'R', 'F', 'M', 'B'].includes(c1), kuro: c2 === 'X',
+      a: ['X', 'A'].includes(c2), l: ['L', 'N', 'B', 'G', 'R', 'P'].includes(c2),
+      g: ['B', 'G', 'R', 'P'].includes(c2), m: c1 === 'M',
+      gap: 1, LNDEF: DEFAULT_LEN, ln: [], sp: [], dp: [], c1: [], c2: [], tc: [], sc32: [], cn: [], notes: 0, measure: 0, bpm: '', title: '', artist: '', genre: ''    
+};
+    const source = findSource(html);
+    runStatements(source, env);
+    if (!env.measure || (!env.sp.length && !env.dp.length)) throw Error('譜面文字列を解読できませんでした。URLの難易度指定とHTML内のスクリプトを確認してください。');
+    return { env, option, source };
+  }
+  function addFromCompressed(sdd, len, side, bar, add, warn) {
+    let sft = 1, chan = 0, loops = 0;
+    function addNote(tick, key) {
+      if (tick >= 0 && tick < len && key >= 0 && key <= 7) add(side, bar, tick, key, 'tap');
+    }
+    ;
+    while (sft < sdd.length && ++loops < 10000) {
+      let v2o = '', v2s = 0, v2p = 0, v2t = 0;
+      const ch = sdd[sft], v2v = (chan ? 1 : 3) * len / 6;
+      const base = {        
+'C': [0, 192, 0], 'c': [96, 192, 0], 'R': [0, 96, 0], 'r': [48, 96, 0], 'P': [0, 48, 0], 'p': [24, 48, 0],
+        'B': [0, 192, 1], 'b': [96, 192, 1], 'Q': [0, 96, 1], 'q': [48, 96, 1], 'O': [0, 48, 1], 'o': [24, 48, 1],
+        'X': [0, 24, 1], 'x': [12, 24, 1], 'Z': [0, 12, 1],
+        'S': [0, 64, 1], 's': [32, 64, 1], 'T': [0, 32, 1], 't': [16, 32, 1], 'U': [0, 16, 1]      
+}[ch];
+      if (base) {
+        [v2s, v2p, v2t] = base;
+        if (v2t === 0) {
+          if (!chan) v2o = sdd[++sft];
+          sft++;
+        }
+        else {
+          const count = Math.ceil(v2v / v2p);
+          v2o = sdd.slice(sft + 1, sft + 1 + count);
+          sft += 1 + count;
+        }
+      } else if (/[1-7]/.test(ch)) {
+        v2o = sdd.slice(sft, sft + 3);
+        v2t = 2;
+        sft += 3;
+      } else if (ch === '8' || ch === '9') {
+        const a = ABC.indexOf(sdd[sft + 1]);
+        const pair = sdd.slice(sft + 2, sft + 4);
+        v2o = (ch === '9' ? '1' + pair : '');
+        for (let bit = 0; bit < 6; bit++)if (a & (1 << bit)) v2o += (bit + 2) + pair;
+        v2t = 2;
+        sft += 4;
+      } else if (ch === '-') {
+        chan = 1;
+        sft++;
+        continue;
+      } else if (ch === '_') {
+        v2o = sft === sdd.length - 1 ? 'AA' : sdd.slice(sft + 1);
+        v2t = 2;
+        chan = 2;
+        sft = sdd.length;
+      } else {
+        warn.push(`小節${bar}: 圧縮文字「${ch}」は未対応です`);
+        break;
+      }
+      if (v2t === 0 || v2t === 1) {
+        let chars = '';
+        if (v2t === 0) {
+          for (let i = v2s; i < len; i += v2p)chars += chan ? '1' : v2o;
+        }
+        else if (chan === 0) {
+          for (const c of v2o) {
+            const v = ABC.indexOf(c);
+            if (v < 0) {
+              warn.push('Base64 decoding failed');
+              continue;
+            }
+            chars += Math.floor(v / 8) + '' + (v % 8);
+          }
+        }
+        else if (chan === 1) {
+          for (const c of v2o) {
+            const v = ABC.indexOf(c);
+            if (v < 0) continue;
+            for (let z = 5; z >= 0; z--)chars += (v >> z) & 1 ? '1' : '0';
+          }
+        }
+        for (let slot = 0, tick = v2s; tick < len; slot++, tick += v2p) {
+          const digit = chars[slot];
+          if (digit && digit !== '0') addNote(tick, chan ? 0 : Number(digit));
+        }
+      } else {
+        if (chan === 0) {
+          for (let i = 0; i + 2 < v2o.length; i += 3) {
+            const key = Number(v2o[i]);
+            const a = ABC.indexOf(v2o[i + 1]), b = ABC.indexOf(v2o[i + 2]);
+            if (a >= 0 && b >= 0) addNote(a * 64 + b, key);
+          }
+        } else {
+          for (let i = 0; i + 1 < v2o.length; i += 2) {
+            const a = ABC.indexOf(v2o[i]), b = ABC.indexOf(v2o[i + 1]);
+            if (a >= 0 && b >= 0) addNote(a * 64 + b, 0);
+          }
+        }
+      }
+    }
+    if (loops >= 10000) warn.push(`小節${bar}: decoding exceeded loop limit`);
+  }
+  function addFromHex(sdd, barLength, side, bar, add, warn) {
+    // Textage draws each measure in ceil(ln[bar]/3) vertical units, and the
+    // packed hex-string length is its own INDEPENDENT timebase. The earlier
+    // decoder mistakenly used the string length for BOTH sides of the ratio,
+    // compressing most non-# charts into the start of each bar.
+    const nbar = Math.max(4, Math.ceil(barLength / 3));
+    let encodedLength = sdd.length, offset = 0, div = 0;
+    if (sdd.startsWith('x')) {
+      const length = parseInt(sdd.slice(1, 4), 16);
+      if (Number.isFinite(length) && length > 0) encodedLength = length;
+      offset = 4;
+    }
+    for (let i = offset; i < sdd.length; i += 2, div += 2) {
+      while (sdd[i] === '@') {
+        div += (parseInt(sdd.slice(i + 1, i + 3), 16) || 0) * 2;
+        i += 3;
+      }
+      // @NN may be a trailing timing-only marker. It is valid and carries no note byte.
+      if (i >= sdd.length) break;
+      const y = parseInt(sdd.slice(i, i + 2), 16);
+      if (!Number.isFinite(y)) {
+        warn.push(`小節${bar}: 16進データを読み取れません`);
+        continue;
+      }
+      for (let key = 0; key <= 7; key++)if (y & (1 << key)) {
+        const t = Math.floor(nbar * div * 3 / encodedLength);
+        add(side, bar, t, key, 'tap');
+      }
+    }
+  }
+  // Textage HTMLを内部の「元譜面」データ形式に変換。
+  // 登録データを新規作成するときは、この関数の結果が chart の基礎になります。
+  function extractChart(html) {
+    if (typeof html !== 'string' || html.length > 5_000_000) throw Error('譜面HTMLが大きすぎます（最大500万文字）');
+    const { env, option } = parseRawData(html);
+    const warnings = [];
+    const notes = [];
+    const holdSegments = [];
+    const measure = Number(env.measure);
+    if (!Number.isInteger(measure) || measure < 1 || measure > 512) throw Error('小節数が範囲外です（1〜512小節）');
+    const lengths = [];
+    const startTicks = [];
+    let totalTicks = 0;
+    if (Number(env.ln[measure]) === 24) env.ln[measure] = Number(env.LNDEF) || DEFAULT_LEN;
+    for (let b = 0; b <= measure; b++) {
+      const length = Number(env.ln[b]) || (Number(env.LNDEF) || DEFAULT_LEN);
+      if (!Number.isInteger(length) || length < 24 || length > 3072) throw Error(`小節${b}: 小節長が不正です（24〜3072 tick）`);
+      startTicks[b] = totalTicks;
+      lengths[b] = length;
+      totalTicks += length;
+    }
+    const perBar = new Uint16Array(measure + 1);
+    function add(side, bar, tick, key, kind, extra = {}) {
+      if (!Number.isFinite(tick) || !Number.isInteger(key) || key < 0 || key > 7 || bar < 0 || bar > measure) return;
+      const length = lengths[bar];
+      // A few endpoint markers can coincide with the following measure.
+      const position = startTicks[bar] + Math.max(0, tick);
+      if (notes.length >= 4500 || ++perBar[bar] > 128) throw Error(`譜面密度が上限を超えました（総4500ノーツ・1小節128ノーツ）`);
+      notes.push({ id: notes.length, side, bar, tick, key, kind, beat: position / 96, ...extra });
+    }
+    for (let bar = 0; bar <= measure; bar++) {
+      for (let side = 1; side <= 2; side++) {
+        const array = side === 1 ? env.sp : env.dp;
+        const sdd = array[bar];
+        if (typeof sdd !== 'string' || !sdd) continue;
+        if (sdd.startsWith('#')) addFromCompressed(sdd, lengths[bar], side, bar, add, warnings);
+        else addFromHex(sdd, lengths[bar], side, bar, add, warnings);
+      }
+    }
+    // Textage's hold annotation structure: [key, vertical position, duration, flags].
+    for (let bar = 0; bar <= measure; bar++)for (let side = 1; side <= 2; side++) {
+      const arr = (side === 1 ? env.c1 : env.c2)[bar];
+      if (!Array.isArray(arr)) continue;
+      for (const item of arr) {
+        if (!Array.isArray(item)) continue;
+        const rawKey = Number(item[0]), keys = rawKey < 10 ? [rawKey] : [rawKey % 10, Math.floor(rawKey / 10)];
+        const start = Math.floor(Number(item[1] || 0)) * 3;
+        const duration = Math.floor(Number(item[2] ?? 30)) * 3;
+        const flags = Number(item[3] ?? 3);
+        for (const key of keys) {
+          if (holdSegments.length >= 3000) throw Error('CN/BSS定義が上限を超えました');
+          holdSegments.push({ side, bar, key, startBeat: (startTicks[bar] + start) / 96, endBeat: (startTicks[bar] + start + duration) / 96 });
+          if (flags & 1) add(side, bar, start, key, 'hold-start');
+          if (flags & 2) add(side, bar, start + duration, key, 'hold-end');
+        }
+      }
+    }
+    const bpmText = String(env.bpm || '');
+    const printedBpm = Number((bpmText.match(/\d+(?:\.\d+)?/) || [])[0]) || 150;
+    const tempo = makeTempoMap(env.tc, startTicks, lengths, printedBpm), bpm = tempo.mainBpm;
+    if (!tempo.events.length && /[–〜~\-]/.test(bpmText)) warnings.push('BPMの範囲表記がありますが、tc[]のタイミング定義が見つからなかったため一定BPMとして処理しました。');
+    notes.sort((a, b) => a.beat - b.beat || a.side - b.side || a.key - b.key || a.kind.localeCompare(b.kind));
+    const timing = { tempo, meta: { bpm } };
+    notes.forEach((n, i) => {
+      n.id = i;
+      n.ms = beatToMs(timing, n.beat);
+      n.atMs = n.ms;
+    });
+    const tapCount = notes.filter(n => n.kind === 'tap').length;
+    const holdCount = notes.length - tapCount;
+    return { format: 'anmitsu-source-v1', meta: { title: env.title || readTitle(html, 'title'), artist: env.artist || '', genre: env.genre || '', bpm, bpmText, notesAdvertised: env.notes, measure, option }, lengths, startTicks, tempo, notes, holdSegments, warnings, statistics: { taps: tapCount, holdEndpoints: holdCount, decoded: notes.length }, sourceHash: hashString(html) };
+  }
+  // Textage tc[bar]: ["BPMmmm", ...], where BPM is the first three
+  // characters and the suffix is vertical position in units of THREE ticks.
+  // E.g. tc[64]=["1810","18664"] means 186 BPM halfway through bar 64.
+  // No imported JavaScript is executed; these are interpreted as data.
+  // BPM変更地点から、拍位置 ⇔ 実時間(ms) の換算表を作成。
+  // ソフラン譜面での時刻整合性に関わるため、修正時は必ず回帰確認。
+  function makeTempoMap(tc, startTicks, lengths, fallbackBpm) {
+    const events = [];
+    for (let bar = 0; bar < startTicks.length; bar++) {
+      const entries = tc?.[bar];
+      if (!Array.isArray(entries)) continue;
+      for (const raw of entries) {
+        const s = String(raw);
+        if (!/^\s*\d{2,3}\d+$/.test(s)) continue;
+        const bpm = Number(s.slice(0, 3)), unit = Number(s.slice(3));
+        if (!Number.isFinite(bpm) || bpm <= 0 || bpm > 1000 || !Number.isInteger(unit) || unit < 0 || unit * 3 > lengths[bar]) continue;
+        if (events.length >= 3000) throw Error('BPM変更が上限（3000件）を超えました');
+        events.push({ beat: (startTicks[bar] + unit * 3) / 96, bpm, bar, tick: unit * 3 });
+      }
+    }
+    // Preserve the LAST marker when the source declares multiple at one tick.
+    events.sort((a, b) => a.beat - b.beat || a.bar - b.bar);
+    const chosen = [];
+    for (const m of events) {
+      if (chosen.length && Math.abs(chosen.at(-1).beat - m.beat) < 1e-8) chosen[chosen.length - 1] = m; else chosen.push(m);
+    }
+    const initial = chosen[0]?.bpm || fallbackBpm;
+    const timeline = [{ beat: 0, bpm: initial, ms: 0 }];
+    for (const m of chosen) {
+      const prev = timeline.at(-1), time = prev.ms + (m.beat - prev.beat) * 60000 / prev.bpm;
+      if (Math.abs(m.beat - prev.beat) < 1e-8) {
+        prev.bpm = m.bpm;
+        continue;
+      }
+      if (prev.bpm === m.bpm) continue;
+      timeline.push({ beat: m.beat, bpm: m.bpm, ms: time });
+    }
+    const finish = (startTicks.at(-1) + lengths.at(-1)) / 96;
+    const durations = new Map();
+    for (let i = 0; i < timeline.length; i++) {
+      const here = timeline[i], end = Math.min(finish, timeline[i + 1]?.beat ?? finish);
+      const duration = Math.max(0, end - here.beat) * 60000 / here.bpm;
+      durations.set(here.bpm, (durations.get(here.bpm) || 0) + duration);
+    }
+    const bpmValues = [...durations.keys()];
+    const mainBpm = [...durations.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || initial;
+    const main = Number(mainBpm);
+    return { timeline, events: chosen, bpmMin: Math.min(...bpmValues), bpmMax: Math.max(...bpmValues), mainBpm: main };
+  }
+  function beatToMs(chart, beat) {
+    const timeline = chart.tempo?.timeline;
+    if (!timeline?.length) return beat * 60000 / chart.meta.bpm;
+    let l = 0, r = timeline.length;
+    while (l + 1 < r) {
+      const m = (l + r) >> 1;
+      if (timeline[m].beat <= beat) l = m; else r = m;
+    }
+    const seg = timeline[l];
+    return seg.ms + (beat - seg.beat) * 60000 / seg.bpm;
+  }
+  function msToBeat(chart, ms) {
+    const timeline = chart.tempo?.timeline;
+    if (!timeline?.length) return ms * chart.meta.bpm / 60000;
+    let l = 0, r = timeline.length;
+    while (l + 1 < r) {
+      const m = (l + r) >> 1;
+      if (timeline[m].ms <= ms) l = m; else r = m;
+    }
+    const seg = timeline[l];
+    return seg.beat + (ms - seg.ms) * seg.bpm / 60000;
+  }
+  function bpmAtBeat(chart, beat) {
+    const timeline = chart.tempo?.timeline;
+    if (!timeline?.length) return chart.meta.bpm;
+    let l = 0, r = timeline.length;
+    while (l + 1 < r) {
+      const m = (l + r) >> 1;
+      if (timeline[m].beat <= beat) l = m; else r = m;
+    }
+    return timeline[l].bpm;
+  }
+  function bpmLabel(chart) {
+    const data = chart.tempo;
+    if (!data || Math.abs(data.bpmMax - data.bpmMin) < 1e-7) return String(chart.meta.bpm);
+    return `${data.bpmMin}〜${data.bpmMax}（メイン：${data.mainBpm}）`;
+  }
+  function hashString(s) {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+  function beatsInBar(chart, bar) {
+    return (chart.lengths[bar] || DEFAULT_LEN) / 96;
+  }
+  function barStartBeat(chart, bar) {
+    return (chart.startTicks[bar] || 0) / 96;
+  }
+  // NORMAL/MIR options are applied AFTER FLIP. FLIP swaps both sides without mirroring.
+  const PLAY_OPTIONS = [
+    'OFF/OFF', 'MIR/OFF', 'OFF/MIR', 'MIR/MIR',
+    'OFF/OFF, FLIP', 'MIR/OFF, FLIP', 'OFF/MIR, FLIP', 'MIR/MIR, FLIP'
+  ];
+  // DPの左右MIRとFLIPを適用。元データは変更しない。
+  function transformChart(source, playOption = 'OFF/OFF') {
+    if (!PLAY_OPTIONS.includes(playOption)) throw Error('未知の正規系オプション: ' + playOption);
+    const flip = playOption.endsWith(', FLIP');
+    const setting = playOption.replace(', FLIP', '').split('/');
+    const mirrorLeft = setting[0] === 'MIR', mirrorRight = setting[1] === 'MIR';
+    function transform(n) {
+      const side = flip ? 3 - n.side : n.side;
+      const mirror = side === 1 ? mirrorLeft : mirrorRight;
+      return { ...n, side, key: n.key === 0 ? 0 : mirror ? 8 - n.key : n.key };
+    }
+    return {      
+...source,
+      meta: { ...source.meta, playOption },
+      notes: source.notes.map(transform),
+      holdSegments: (source.holdSegments || []).map(transform)
+    };
+  }
+  // Optional visual/functional short-CN-as-tap interpretation.
+  // Original source notes/hold segments are never changed.
+  // 短いCNを単打鍵として扱う設定の前処理（表示・最適化用）。
+  function prepareForOptimization(chart, opts = {}) {
+    if (!opts.shortCnAsTap) return chart;
+    const maxMs = Math.max(0, Number(opts.shortCnMaxMs) || 0);
+    if (!maxMs) return chart;
+    const notes = chart.notes.map(n => ({ ...n }));
+    const used = new Set(), retained = [];
+    for (const h of chart.holdSegments || []) {
+      const duration = beatToMs(chart, h.endBeat) - beatToMs(chart, h.startBeat);
+      if (duration > maxMs + 1e-7 || duration <= 0) {
+        retained.push(h);
+        continue;
+      }
+      const start = notes.find(n => !used.has(n.id) && n.side === h.side && n.key === h.key && n.kind === 'hold-start' && Math.abs(n.beat - h.startBeat) < 0.001);
+      const end = notes.find(n => !used.has(n.id) && n.side === h.side && n.key === h.key && n.kind === 'hold-end' && Math.abs(n.beat - h.endBeat) < 0.001);
+      if (!start) {
+        retained.push(h);
+        continue;
+      }
+      start.kind = 'tap';
+      start.shortCnTap = true;
+      start.shortCnDurationMs = duration;
+      used.add(start.id);
+      if (end) {
+        end.kind = 'short-hold-end';
+        end.shortCnHidden = true;
+        used.add(end.id);
+      }
+    }
+    return { ...chart, notes, holdSegments: retained };
+  }
+  function groupAllowed(notes, side, opts) {
+    const lanes = notes.map(n => n.key);
+    if (new Set(lanes).size !== lanes.length) return false;
+    if (lanes.length > opts.maxChord) return false;
+    const keys = lanes.filter(k => k !== 0);
+    if (keys.length && Math.max(...keys) - Math.min(...keys) > opts.maxSpan) return false;
+    if (lanes.includes(0) && keys.some(k => (side === 1 ? k : 8 - k) > opts.scratchReach)) return false;
+    return true;
+  }
+  // Right-handed reference: 123, 56. Left hand is reflected: physical 567, 23.
+  function hardPatternTags(keys, side) {
+    const oriented = new Set(keys.filter(k => k !== 0).map(k => side === 1 ? 8 - k : k));
+    const out = [];
+    if ([1, 2, 3].every(k => oriented.has(k))) out.push('123');
+    if ([5, 6].every(k => oriented.has(k))) out.push('56');
+    return out;
+  }
+  // Eighth notes: 48 ticks; sixth notes: 64 ticks (6 notes per 4/4 measure).
+  // User-facing DISPLAY multiplier: x2 doubles chart height and halves
+  // the notated target grid spacing (twice as many timing slots).
+  // Physical judgment timestamps and BPM are unchanged.
+  function musicalBPM(chart, opts = {}) {
+    return chart.meta.bpm * (Number(opts.bpmMultiplier) || 1);
+  }
+  // Empirical "hamburger" safety model. Defaults are adjustable and do not
+  // imply an exact simulation of IIDX's internal note-assignment judgments.
+  const JUDGMENT_HALF_WIDTH_MS = 116.67; // retained only for old clients/API.
+  function nextSameLane(chart, n) {
+    if (!n || n.kind !== 'tap') return null;
+    let next = null;
+    for (const other of chart.notes) {
+      if (other.id === n.id || other.side !== n.side || other.key !== n.key || other.kind === 'hold-end') continue;
+      if (other.ms <= n.ms + 1e-7) continue;
+      if (!next || other.ms < next.ms) next = other;
+    }
+    return next;
+  }
+  // For automatic moves: position A no later than fraction A->B (default 50%).
+  function hamburgerAutoRisk(chart, n, targetMs, fraction = 0.5) {
+    if (!n || !(targetMs > n.ms + 1e-7)) return null;
+    const next = nextSameLane(chart, n);
+    if (!next) return null;
+    const safeFraction = Math.max(0, Math.min(1, Number(fraction)));
+    const maxTarget = n.ms + (next.ms - n.ms) * safeFraction;
+    if (targetMs <= maxTarget + 1e-7) return null;
+    return {      
+nextId: next.id, nextBar: next.bar, nextMs: next.ms,
+      separationMs: next.ms - n.ms, maxTargetMs: maxTarget, fraction: safeFraction    
+};
+  }
+  // For manual moves: alert whenever target is within N ms of B (default 100).
+  function hamburgerRisk(chart, n, targetMs, warningLeadMs = 100) {
+    if (!n || !(targetMs > n.ms + 1e-7)) return null;
+    const next = nextSameLane(chart, n);
+    if (!next) return null;
+    const remainingMs = next.ms - targetMs;
+    if (remainingMs > Math.max(0, Number(warningLeadMs)) + 1e-7) return null;
+    return {      
+nextId: next.id, nextBar: next.bar, nextMs: next.ms,
+      separationMs: next.ms - n.ms, remainingMs, warningLeadMs: Number(warningLeadMs)    
+};
+  }
+  function gridStep(opts = {}) {
+    const base = String(opts.grid || '8') === '6' ? 64 : 48;
+    const factor = Number(opts.bpmMultiplier) || 1;
+    return base / factor;
+  }
+  function gridTargets(chart, n, opts = {}) {
+    const start = chart.startTicks[n.bar], t = n.tick, step = gridStep(opts);
+    if (Math.abs(t / step - Math.round(t / step)) < 1e-8) return [];
+    const lo = Math.floor((start + t) / step + 1e-9) * step, hi = lo + step;
+    // Both directions are allowed; 16th notes prefer down by a high cost for up.
+    return [lo, hi].sort((a, b) => {
+      const aErr = Math.abs(a - (start + t)), bErr = Math.abs(b - (start + t));
+      return aErr - bErr || a - b;
+    });
+  }
+  const defaults = { marginMs: 116, maxChord: 8, maxSpan: 6, scratchReach: 7, avoidPatterns: false, grid: '8', bpmMultiplier: 1, hamburgerFraction: 0.5, hamburgerWarnMs: 100, shortCnAsTap: false, shortCnMaxMs: 60, autoScratch: false, scratchStrategy: 'auto', scratchMinGapMs: 20, scratchShiftLimitMs: 100, scratchMovePenalty: 1.0, scratchSmooth: true, adjacentScratch: '7S,6S,67S,5S' };
+  // 【UIには公開しない無理皿補正パラメータ】
+  // scratchShiftLimitMs: 皿・鍵盤を元時刻から動かせる上限（±ms）。GOOD許容幅との小さい方を採用。
+  // scratchMinGapMs:     分離した皿と鍵盤に要求する最小時間差（ms）。20msで押せる保証ではない。
+  // scratchMovePenalty: 元の時刻からの移動量を候補評価で嫌う重み。大きいほど移動を抑制。
+  // これら3項目を変更したい場合は、直上の defaults を編集してください。
+  function gridAligned(chart, beat, bar, tolerance = 1e-6, opts = {}) {
+    const local = (beat * 96) / gridStep(opts);
+    return Math.abs(local - Math.round(local)) <= tolerance;
+  }
+  function rangeBounds(chart, range) {
+    const s = Math.max(0, Math.min(chart.meta.measure, Number(range.startBar) || 0));
+    const e = Math.max(s, Math.min(chart.meta.measure, Number(range.endBar) || s));
+    const sb = Math.max(0, Math.min(beatsInBar(chart, s), Number(range.startBeat) || 0));
+    const eb = Math.max(0, Math.min(beatsInBar(chart, e), Number(range.endBeat) ?? beatsInBar(chart, e)));
+    return { start: barStartBeat(chart, s) + sb, end: barStartBeat(chart, e) + eb };
+  }
+  function isInRange(note, limits) {
+    return note.beat >= limits.start - 1e-9 && note.beat < limits.end - 1e-9;
+  }
+  function countHardPatterns(notes, useAfter = false) {
+    const groups = new Map();
+    for (const n of notes) {
+      if (n.kind === 'hold-end' || n.kind === 'short-hold-end' || n.skipped) continue;
+      const time = useAfter ? n.atMs : n.ms;
+      const key = `${n.side}:${Math.round(time * 1e4)}`;
+      if (!groups.has(key)) groups.set(key, { side: n.side, keys: [] });
+      groups.get(key).keys.push(n.key);
+    }
+    let total = 0;
+    let chords = 0;
+    for (const g of groups.values()) {
+      const hits = hardPatternTags(g.keys, g.side).length;
+      if (hits) chords++;
+      total += hits;
+    }
+    return { patterns: total, chords };
+  }
+  // 鍵盤を8分/6分格子へ寄せる候補を評価する主処理。
+  // 基本方針は下寄せ優先。GOOD幅・同レーン衝突等を制約として確認。
+  function optimizeSide(chart, selected, side, opts, limits, discardSet) {
+    const low = beatToMs(chart, limits.start - 2), high = beatToMs(chart, limits.end + 2);
+    // Include the fixed notes just OUTSIDE the region to assess boundary connections.
+    const context = chart.notes.filter(n => n.side === side && n.kind !== 'short-hold-end' && !discardSet.has(n.id) && n.ms >= low && n.ms <= high);
+    // Genuine source-time adjacent SCR chords (1S/7S etc.) are already
+    // playable. Do not split them in the primary eighth-note optimization,
+    // even when the optional heuristic SCR refinement is switched off.
+    const nativeAdjacent = n => {
+      if (n.key === 0) return false;
+      const peerSCR = chart.notes.some(sc => sc.side === side && sc.key === 0 && sc.kind === 'tap' && Math.abs(sc.ms - n.ms) < .35);
+      if (!peerSCR) return false;
+      const keys = chart.notes.filter(k => k.side === side && k.key !== 0 && k.kind === 'tap' && Math.abs(k.ms - n.ms) < .35).map(k => k.key);
+      return adjacentScratchKeys(keys, side, opts);
+    };
+    const movable = selected.filter(n => !gridAligned(chart, n.beat, n.bar, 1e-6, opts) && !nativeAdjacent(n));
+    const position = new Map();
+    for (const n of context) position.set(n.id, n.ms);
+    const choices = new Map(), diagnostics = { movedDown: 0, movedUp: 0, alreadyGrid: 0, tooFar: 0, collision: 0, chord: 0, hold: 0, outsideRange: 0, pattern: 0 };
+    diagnostics.alreadyGrid = selected.filter(n => gridAligned(chart, n.beat, n.bar, 1e-6, opts)).length;
+    diagnostics.chord += selected.length - diagnostics.alreadyGrid - movable.length;
+    function at(n) {
+      return position.get(n.id) ?? n.ms;
+    }
+    for (const n of movable) {
+      const originalTick = chart.startTicks[n.bar] + n.tick;
+      const regular16 = Math.abs(n.tick / 24 - Math.round(n.tick / 24)) < 1e-8;
+      const possible = [];
+      for (const targetTick of gridTargets(chart, n, opts)) {
+        const targetMs = beatToMs(chart, targetTick / 96), error = targetMs - n.ms, targetBeat = targetTick / 96;
+        if (Math.abs(error) > opts.marginMs + 1e-7) continue;
+        if (targetBeat < limits.start - 1e-8 || targetBeat >= limits.end - 1e-8) continue;
+        if (Math.abs(targetTick - originalTick) > 1e-6) possible.push(targetMs);
+      }
+      choices.set(n.id, { regular16, possible });
+    }
+    function validBasic(n, target) {
+      if (Math.abs(target - n.ms) < 1e-6) return true;
+      // Never automatically move an earlier note UP if its judgement window
+      // overlaps that of the NEXT note in the same lane (hamburger risk).
+      if (hamburgerAutoRisk(chart, n, target, opts.hamburgerFraction)) return false;
+      const beat = msToBeat(chart, target);
+      if ((chart.holdSegments || []).some(h => h.side === side && h.key === n.key && beat > h.startBeat + 1e-8 && beat < h.endBeat - 1e-8)) return false;
+      const simultaneous = [];
+      for (const other of context) {
+        if (other.id === n.id) continue;
+        const t = at(other);
+        if (other.key === n.key && other.kind !== 'hold-end' && Math.abs(t - target) < 55) return false;
+        if (other.kind !== 'hold-end' && Math.abs(t - target) < 0.01) simultaneous.push(other);
+      }
+      return groupAllowed([...simultaneous, n], side, opts);
+    }
+    function valid(n, target) {
+      if (!validBasic(n, target)) return false;
+      const cfg = choices.get(n.id);
+      if (!cfg || String(opts.grid) !== '8' || Number(opts.bpmMultiplier) !== 1 || !cfg.regular16 || target < n.ms || opts.avoidPatterns === false) return true;
+      // For 16ths, upward merging is an EXCEPTION for undesirable chords,
+      // NOT a general fallback for a same-lane collision on the earlier line.
+      const down = cfg.possible.find(t => t < n.ms);
+      if (down === undefined || !validBasic(n, down)) return false;
+      const keys = [n.key, ...context.filter(q => q.id !== n.id && q.kind !== 'hold-end' && Math.abs(at(q) - down) < .01).map(q => q.key)];
+      return hardPatternTags(keys, side).length > 0;
+    }
+    function score() {
+      let value = 0;
+      for (const n of movable) {
+        const t = at(n), diff = t - n.ms;
+        if (Math.abs(diff) < 1e-5) {
+          value += 30;
+          continue;
+        }
+        const cfg = choices.get(n.id);
+        value += 16 * (diff / opts.marginMs) ** 2;
+        if (diff > 0) value += cfg.regular16 ? 9 : 3;
+      }
+      const groups = new Map();
+      for (const n of context) {
+        if (n.kind === 'hold-end' || n.skipped) continue;
+        const t = at(n), key = String(Math.round(t * 1e3));
+        if (!groups.has(key)) groups.set(key, { t, keys: [], notes: [] });
+        const g = groups.get(key);
+        g.keys.push(n.key);
+        g.notes.push(n);
+      }
+      const ordered = [...groups.values()].sort((a, b) => a.t - b.t);
+      for (let i = 0; i < ordered.length; i++) {
+        const a = ordered[i];
+        if (opts.avoidPatterns !== false) value += 105 * hardPatternTags(a.keys, side).length;
+        // Softly discourage very large chords; never make hard combinations from size alone.
+        value += 2 * Math.max(0, a.keys.length - 4) ** 2;
+        if (!i) continue;
+        const b = ordered[i - 1], dt = a.t - b.t;
+        if (dt < 55) {
+          // A hand cannot reliably repeat the same lane almost immediately.
+          const overlap = a.keys.filter(k => b.keys.includes(k)).length;
+          value += overlap * 180;
+        }
+        if (dt < 130) {
+          const aKeys = a.keys.filter(k => k !== 0), bKeys = b.keys.filter(k => k !== 0);
+          if (aKeys.length >= 2 && bKeys.length >= 2) {
+            const gap = Math.abs(aKeys.reduce((z, k) => z + k, 0) / aKeys.length - bKeys.reduce((z, k) => z + k, 0) / bKeys.length);
+            value += Math.max(0, gap - 2) * Math.max(0, 130 - dt) / 25;
+          }
+          // SCR to distant key/chord in a short time is a possible hand-travel risk.
+          const scratchA = a.keys.includes(0), scratchB = b.keys.includes(0);
+          if (scratchA !== scratchB) {
+            const distant = (scratchA ? b.keys : a.keys).filter(k => k !== 0).some(k => (side === 1 ? k : 8 - k) > 3);
+            if (distant) value += Math.max(0, 130 - dt) * 0.11;
+          }
+        }
+      }
+      return value;
+    }
+    // 1) chronological construction, 2) coordinate-descent improvements.
+    // This is a heuristic, not a proof of globally optimal fingerings.
+    const ordered = [...movable].sort((a, b) => a.ms - b.ms || a.id - b.id);
+    function improve(n) {
+      const cfg = choices.get(n.id), current = at(n);
+      let best = current, bestCost = score();
+      for (const candidate of [n.ms, ...cfg.possible]) {
+        if (Math.abs(candidate - current) < 1e-6 || !valid(n, candidate)) continue;
+        position.set(n.id, candidate);
+        const cost = score();
+        if (cost < bestCost - 1e-6) {
+          best = candidate;
+          bestCost = cost;
+        }
+      }
+      position.set(n.id, best);
+      return Math.abs(best - current) > 1e-6;
+    }
+    for (const n of ordered) improve(n);
+    for (let pass = 0; pass < 3; pass++) {
+      let changes = 0;
+      // Alternating direction helps reconcile interactions between adjacent chords.
+      for (const n of pass % 2 ? [...ordered].reverse() : ordered) if (improve(n)) changes++;
+      if (!changes) break;
+    }
+    // Secondary fallback: if the chord pattern cannot be avoided, prioritise ANMITSU
+    // (normally down) instead of leaving a difficult off-grid note untouched.
+    // Never bypass same-lane collisions, hold constraints or the judgment margin.
+    for (const n of ordered) {
+      if (Math.abs(at(n) - n.ms) > 1e-6) continue;
+      const cfg = choices.get(n.id);
+      const down = cfg.possible.find(t => t < n.ms && validBasic(n, t));
+      const up = cfg.possible.find(t => t > n.ms && validBasic(n, t));
+      let target = null;
+      if (String(opts.grid) === '8' && Number(opts.bpmMultiplier) === 1 && cfg.regular16) {
+        if (down !== undefined) {
+          target = down;
+          if (up !== undefined && opts.avoidPatterns !== false) {
+            const patternsAt = t => hardPatternTags([n.key, ...context.filter(q => q.id !== n.id && q.kind !== 'hold-end' && Math.abs(at(q) - t) < .01).map(q => q.key)], side).length;
+            if (patternsAt(down) > 0 && patternsAt(up) === 0) target = up;
+          }
+        }
+      } else {
+        const candidates = [down, up].filter(t => t !== undefined).sort((a, b) => Math.abs(a - n.ms) - Math.abs(b - n.ms) || a - b);
+        if (candidates.length) {
+          target = candidates[0];
+          if (opts.avoidPatterns !== false && candidates.length === 2) {
+            const pat = t => hardPatternTags([n.key, ...context.filter(q => q.id !== n.id && q.kind !== 'hold-end' && Math.abs(at(q) - t) < .01).map(q => q.key)], side).length;
+            const alternate = candidates[1];
+            if (pat(target) > pat(alternate)) target = alternate;
+          }
+        }
+      }
+      if (target !== null) position.set(n.id, target);
+    }
+    const moves = [];
+    for (const n of ordered) {
+      const target = at(n), diff = target - n.ms;
+      if (Math.abs(diff) > 1e-6) {
+        moves.push({ id: n.id, atMs: target, anchor: diff < 0 ? 'down' : 'up' });
+        diagnostics[diff < 0 ? 'movedDown' : 'movedUp']++;
+      } else {
+        const cfg = choices.get(n.id);
+        if (!cfg.possible.length) diagnostics.tooFar++;
+        else if (cfg.possible.every(t => !valid(n, t))) diagnostics.collision++;
+        else diagnostics.pattern++;
+      }
+    }
+    return { positions: moves, statuses: diagnostics };
+  }
+  function adjacentScratchKeys(keys, side, opts = {}) {
+    const patterns = String(opts.adjacentScratch || '7S,6S,67S,5S').split(/[ ,、]+/).map(x => x.trim().toUpperCase().replace(/S/g, '')).filter(Boolean);
+    const canonical = [...new Set(keys.filter(k => k !== 0).map(k => side === 1 ? 8 - k : k))].sort((a, b) => a - b).join('');
+    return patterns.includes(canonical);
+  }
+  // A simultaneous scratch chord is decomposed into a scratch-hand event
+  // (optionally accompanied by an ALLOWED adjacent key subset) and a key-hand
+  // event. DP's key hand is modeled as being at its home position regardless
+  // of which *non-adjacent* key is played: no key-number reach penalty.
+  // The score measures transitions K<->S and their time intervals in the
+  // surrounding event sequence, while limiting timing drift from each note's
+  // ORIGINAL judgment time. This is a heuristic, not a physical IIDX model.
+  // 実験的な無理皿補正。皿と鍵盤の時刻を分離し、早皿/遅皿を評価。
+  // 公開版では通常はOFF。標準の鍵盤餡蜜とは別段階です。
+  function resolveScratches(chart, notes, limits, opts) {
+    const report = { detected: 0, moved: 0, unresolved: 0, early: 0, late: 0, preservedAdjacent: 0, actions: [] };
+    if (!opts.autoScratch) return report;
+    const margin = Math.min(116.67, Math.max(1, Number(opts.marginMs) || 116));
+    const shiftLimit = Math.min(margin, Math.max(1, Number(opts.scratchShiftLimitMs) || 100));
+    const gap = Math.max(5, Math.min(120, Number(opts.scratchMinGapMs) || 20));
+    const weight = Math.max(.05, Math.min(100, Number(opts.scratchMovePenalty) || 1));
+    const mode = ['auto', 'early', 'late'].includes(opts.scratchStrategy) ? opts.scratchStrategy : 'auto';
+    const EPS = .35, timeLo = beatToMs(chart, limits.start), timeHi = beatToMs(chart, limits.end);
+    const usable = n => n.kind !== 'hold-end' && n.kind !== 'short-hold-end' && !n.skipped;
+    const scratches = notes.filter(n => n.key === 0 && n.kind === 'tap' && !n.skipped && isInRange(n, limits))
+      .sort((a, b) => a.ms - b.ms || a.side - b.side || a.id - b.id);
+    const nearby = (x, y) => Math.abs(x - y) < EPS;
+    const cap = (t, lo, hi) => Math.min(hi, Math.max(lo, t));
+    function adjacentSubset(peers, sc) {
+      // Only retain source-time adjacent combinations: they are already a
+      // genuinely playable scratch chord before automatic key-grid moves.
+      const candidates = peers.filter(n => nearby(n.ms, sc.ms));
+      let winner = [];
+      for (let mask = 1; mask < (1 << Math.min(candidates.length, 10)); mask++) {
+        const subset = candidates.filter((_, i) => mask & (1 << i));
+        if (subset.length > winner.length && adjacentScratchKeys(subset.map(n => n.key), sc.side, opts)) winner = subset;
+      }
+      return winner;
+    }
+    function candidates(lo, hi, original, previous) {
+      if (lo > hi + EPS) return [];
+      const values = new Set([lo, hi, cap(original, lo, hi), cap(previous, lo, hi)]);
+      for (let t = Math.ceil(lo / 5) * 5; t <= hi + 1e-7; t += 5)values.add(t);
+      return [...values].filter(v => v >= lo - 1e-7 && v <= hi + 1e-7).sort((a, b) => a - b);
+    }
+    for (const scratch of scratches) {
+      // Re-evaluate the CURRENT time grouping, including prior scratch edits.
+      const peers = notes.filter(n => n.side === scratch.side && n.key !== 0 && usable(n) && nearby(n.atMs, scratch.atMs));
+      if (!peers.length || adjacentScratchKeys(peers.map(n => n.key), scratch.side, opts)) continue;
+      report.detected++;
+      if (peers.some(n => n.kind !== 'tap')) {
+        report.unresolved++;
+        continue;
+      }
+      const attached = adjacentSubset(peers, scratch), attachedIds = new Set(attached.map(n => n.id));
+      const far = peers.filter(n => !attachedIds.has(n.id));
+      if (!far.length) continue;
+      // Keep a genuine 1S / 7S (or other user-listed adjacent chord)
+      // intact, even when an unrelated note was shifted on top of it.
+      if (attached.length) report.preservedAdjacent++;
+      const excluded = new Set([scratch.id, ...peers.map(n => n.id)]);
+      const others = notes.filter(n => n.side === scratch.side && usable(n) && !excluded.has(n.id));
+      let sLo = Math.max(timeLo, scratch.ms - shiftLimit), sHi = Math.min(timeHi - .01, scratch.ms + shiftLimit);
+      let kLo = Math.max(timeLo, ...far.map(n => n.ms - shiftLimit));
+      let kHi = Math.min(timeHi - .01, ...far.map(n => n.ms + shiftLimit));
+      if (attached.length) {
+        sLo = Math.max(sLo, ...attached.map(n => n.ms - shiftLimit));
+        sHi = Math.min(sHi, ...attached.map(n => n.ms + shiftLimit));
+      }
+      if (sLo > sHi || kLo > kHi) {
+        report.unresolved++;
+        continue;
+      }
+      const anchor = attached.length > 0;
+      // Preserve the allowed adjacent KEY+SCR combination, but allow its
+      // shared timestamp to move inside the original judgement limits.
+      const sTargets = candidates(sLo, sHi, scratch.ms, scratch.atMs);
+      const kTargets = candidates(kLo, kHi, far.reduce((x, n) => x + n.ms, 0) / far.length, far[0].atMs);
+      if (!sTargets.length || !kTargets.length) {
+        report.unresolved++;
+        continue;
+      }
+      // Only nearby events matter for a local wrist excursion. Their lane
+      // positions deliberately do not enter the score.
+      const frame = 850;
+      const context = others.filter(n => Math.abs(n.atMs - scratch.ms) < frame);
+      function wristCost(st, kt) {
+        const timeline = context.map(n => ({ t: n.atMs, type: n.key === 0 ? 'S' : 'K' }));
+        timeline.push({ t: st, type: 'S' }, { t: kt, type: 'K' });
+        timeline.sort((a, b) => a.t - b.t || (a.type === b.type ? 0 : a.type === 'S' ? -1 : 1));
+        let prev = null, cross = 0, keys = 0;
+        const turnTimes = [], scratchTimes = [];
+        for (const event of timeline) {
+          if (prev && Math.abs(event.t - prev.t) < EPS) {
+            // Same-time scratch+key counts as scratch activity, but is NOT
+            // an extra transition: attached notes are already filtered.
+            if (event.type === 'S') prev.type = 'S';
+            continue;
+          }
+          if (prev) {
+            const delta = Math.max(1, event.t - prev.t);
+            if (prev.type !== event.type) {
+              cross += Math.pow(75 / delta, 2);
+              turnTimes.push((event.t + prev.t) / 2);
+            }
+            else if (event.type === 'S') cross += 1.6 * Math.pow(75 / delta, 2);
+            else keys += Math.pow(18 / delta, 2);
+          }
+          prev = { ...event };
+          if (event.type === 'S') scratchTimes.push(event.t);
+        }
+        let turnCost = 0;
+        for (let i = 1; i < turnTimes.length; i++)turnCost += Math.pow(70 / Math.max(1, turnTimes[i] - turnTimes[i - 1]), 2);
+        let repeatedScratch = 0;
+        for (let i = 1; i < scratchTimes.length; i++)repeatedScratch += Math.pow(155 / Math.max(1, scratchTimes[i] - scratchTimes[i - 1]), 2);
+        return 2.8 * cross + 9 * turnCost + 14 * repeatedScratch + .12 * keys;
+      }
+      let best = null;
+      // Evaluate both directions using ACTUAL time gaps and original
+      // ms displacement; never assume 25 ms splits.
+      for (const direction of (mode === 'auto' ? ['late', 'early'] : [mode])) {
+        for (const st of sTargets) for (const kt of kTargets) {
+          if (direction === 'early' && !(st + gap <= kt + 1e-8)) continue;
+          if (direction === 'late' && !(kt + gap <= st + 1e-8)) continue;
+          // The moved group must not pass through another real key or SCR.
+          const first = Math.min(st, kt), last = Math.max(st, kt);
+          if (others.some(n => n.atMs > first - EPS && n.atMs < last + EPS)) continue;
+          if (others.some(n => (n.key === 0 && Math.abs(n.atMs - st) < gap - 1e-8) ||
+            (far.some(p => p.key === n.key) && Math.abs(n.atMs - kt) < gap - 1e-8))) continue;
+          // Do not introduce a new impossible scratch by coinciding with
+          // another non-adjacent key that wasn't in the original group.
+          const extraKeys = others.filter(n => n.key !== 0 && Math.abs(n.atMs - st) < EPS).map(n => n.key);
+          if (extraKeys.length && !adjacentScratchKeys([...attached.map(n => n.key), ...extraKeys], scratch.side, opts)) continue;
+          const drift = (Math.pow((st - scratch.ms) / 65, 2) +
+            attached.reduce((z, n) => z + Math.pow((st - n.ms) / 65, 2), 0) +
+            far.reduce((z, n) => z + Math.pow((kt - n.ms) / 65, 2), 0)) / Math.max(2, 1 + peers.length);
+          // Prefer a late scratch only when competing layouts are nearly
+          // equivalent. Larger transition/spacing savings still win.
+          // Discourage hugging the GOOD-boundary: 95-100ms moves are allowed,
+          // but prefer a slightly less even rhythm when it saves timing slack.
+          const edge = d => Math.pow(Math.max(0, Math.abs(d) - shiftLimit * .75) / (shiftLimit * .25), 2);
+          const edgeRisk = edge(st - scratch.ms) + attached.reduce((z, n) => z + edge(st - n.ms), 0) + far.reduce((z, n) => z + edge(kt - n.ms), 0);
+          const score = wristCost(st, kt) + weight * drift + 1.0 * edgeRisk + (direction === 'early' ? .65 : 0);
+          // Equal-cost decisions have an explicit preference for LATE,
+          // rather than the old first-enumerated EARLY tie break.
+          if (!best || score < best.score - 0.008)
+            best = { st, kt, score, direction };
+        }
+      }
+      if (!best) {
+        report.unresolved++;
+        continue;
+      }
+      scratch.atMs = best.st;
+      for (const n of attached) n.atMs = best.st;
+      for (const n of far) n.atMs = best.kt;
+      report.moved++;
+      report[best.direction]++;
+      report.actions.push({        
+id: scratch.id, peerIds: peers.map(n => n.id), adjacentIds: attached.map(n => n.id),
+        side: scratch.side, bar: scratch.bar, direction: best.direction,
+        scratchDeltaMs: best.st - scratch.ms,
+        keyDeltasMs: far.map(n => best.kt - n.ms), gapMs: Math.abs(best.kt - best.st),
+        score: best.score      
+});
+    }
+    return report;
+  }
+  // Scratch-local timing equalizer (experimental). Unlike the grid optimizer,
+  // it may restore a poor grid-shifted key or move a neighboring key that did
+  // not itself need grid correction. All changes remain within the ORIGINAL
+  // notes' per-note allowable timing range. No song-specific IDs are used.
+  // 無理皿補正後に周辺タイミングや隣接皿を再調整。
+  function refineScratchNeighborhood(chart, notes, limits, opts, report) {
+    const limit = Math.min(116.67, Math.max(1, Number(opts.marginMs) || 116), Math.max(1, Number(opts.scratchShiftLimitMs) || 100));
+    const lo = beatToMs(chart, limits.start), hi = beatToMs(chart, limits.end);
+    const eps = .35, usable = n => n.kind === 'tap' && !n.skipped;
+    const validAt = (group, target) => {
+      if (target < lo - 1e-6 || target >= hi - 1e-6) return false;
+      if (group.some(n => Math.abs(target - n.ms) > limit + 1e-6)) return false;
+      const ids = new Set(group.map(n => n.id));
+      for (const n of group) for (const other of notes) {
+        if (ids.has(other.id) || other.side !== n.side || !usable(other)) continue;
+        // Never create a same-key double strike with less than 55 ms.
+        if (n.key !== 0 && n.key === other.key && Math.abs(target - other.atMs) < 55) return false;
+        if (n.key === 0 && other.key === 0 && Math.abs(target - other.atMs) < 45) return false;
+      }
+      const side = group[0].side;
+      const scratches = [...group.filter(n => n.key === 0), ...notes.filter(n => n.side === side && n.key === 0 && usable(n) && !ids.has(n.id) && Math.abs(n.atMs - target) < eps)];
+      if (scratches.length) {
+        const keys = [...group.filter(n => n.key !== 0), ...notes.filter(n => n.side === side && n.key !== 0 && usable(n) && !ids.has(n.id) && Math.abs(n.atMs - target) < eps)].map(n => n.key);
+        if (keys.length && !adjacentScratchKeys(keys, side, opts)) return false;
+      }
+      return true;
+    };
+    const setGroup = (group, t) => {
+      for (const n of group) n.atMs = t;
+    };
+    // The ordinary key-only grid algorithm can produce unplayably tight
+    // repeated-lane notes directly after a scratch (NEMESIS 9 is an example).
+    // Releasing this LOCAL pair from the grid is safer than squeezing it.
+    for (const sc of notes.filter(n => n.key === 0 && usable(n) && isInRange(n, limits))) {
+      const k = notes.filter(n => n.side === sc.side && n.key !== 0 && usable(n) && n.ms >= sc.ms - 180 && n.ms <= sc.ms + 460)
+        .sort((a, b) => a.ms - b.ms || a.id - b.id);
+      for (let i = 0; i < k.length; i++)for (let j = i + 1; j < k.length; j++) {
+        const a = k[i], b = k[j];
+        if (a.key !== b.key || b.ms - a.ms < 110 || b.ms - a.ms > 240) continue;
+        if (b.atMs - a.atMs >= 65 || b.atMs - a.atMs < 0) continue;
+        if (validAt([a], a.ms) && validAt([b], b.ms)) {
+          const old = [a.atMs, b.atMs];
+          setGroup([a], a.ms);
+          setGroup([b], b.ms);
+          // No new impossible scratch collision or narrow repeated key.
+          if (!validAt([a], a.atMs) || !validAt([b], b.atMs)) {
+            a.atMs = old[0];
+            b.atMs = old[1];
+            continue;
+          }
+          report.decompressed = (report.decompressed || 0) + 1;
+        }
+      }
+    }
+    // A source-adjacent chord may be extended to ANOTHER allowed adjacent
+    // chord (e.g. source 1S + nearby 2 -> 12S on 1P). This is preferred to
+    // separating a playable scratch twice, but only when the original
+    // judgement times can all meet inside the configured limit.
+    for (const sc of notes.filter(n => n.key === 0 && usable(n) && isInRange(n, limits))) {
+      const own = notes.filter(n => n.side === sc.side && n.key !== 0 && usable(n) && Math.abs(n.ms - sc.ms) < eps);
+      if (!own.length || !adjacentScratchKeys(own.map(n => n.key), sc.side, opts)) continue;
+      const existing = notes.filter(n => n.side === sc.side && n.key !== 0 && usable(n) && Math.abs(n.atMs - sc.atMs) < eps);
+      if (existing.some(n => !own.some(q => q.id === n.id))) continue;
+      const choices = notes.filter(n => n.side === sc.side && n.key !== 0 && usable(n) && !own.includes(n) && Math.abs(n.ms - sc.ms) < 95)
+        .filter(n => adjacentScratchKeys([...own.map(k => k.key), n.key], sc.side, opts))
+        .sort((a, b) => Math.abs(a.ms - sc.ms) - Math.abs(b.ms - sc.ms));
+      for (const extra of choices) {
+        const grp = [sc, ...own, extra];
+        const orig = grp.reduce((z, n) => z + n.ms, 0) / grp.length;
+        const t = Math.round(orig / 5) * 5;
+        if (!validAt(grp, t)) continue;
+        const before = grp.reduce((z, n) => z + Math.pow((n.atMs - n.ms) / 70, 2), 0);
+        const after = grp.reduce((z, n) => z + Math.pow((t - n.ms) / 70, 2), 0);
+        // A merge is only considered if its timing cost is modest and its
+        // chord is explicitly permitted by the user's adjacency patterns.
+        if (after > before + 2.5) continue;
+        const oldExtraAt = extra.atMs;
+        for (const n of grp) n.atMs = t;
+        const action = report.actions.find(a => a.id === sc.id);
+        if (action) {
+          if (!action.peerIds.includes(extra.id)) action.peerIds.push(extra.id);
+          if (!action.adjacentIds.includes(extra.id)) action.adjacentIds.push(extra.id);
+        }
+        report.extendedAdjacent = (report.extendedAdjacent || 0) + 1;
+        // If the extra note belonged to a key chord, that chord may be
+        // recollected on the following natural grid line (e.g. 23 + 7 -> 37).
+        const leftover = notes.filter(n => n.side === sc.side && n.key !== 0 && usable(n) && !grp.includes(n) && Math.abs(n.atMs - oldExtraAt) < eps);
+        if (leftover.length === 1) {
+          const following = notes.filter(n => n.side === sc.side && n.key !== 0 && usable(n) && !grp.includes(n) && !leftover.includes(n) && n.ms > leftover[0].ms + 30 && n.ms < leftover[0].ms + 125).sort((a, b) => a.ms - b.ms);
+          if (following.length) {
+            const dest = following[0].atMs;
+            if (Math.abs(dest - leftover[0].ms) <= limit && validAt(leftover, dest)) setGroup(leftover, dest);
+          }
+        }
+        break;
+      }
+    }
+    // Re-evaluate near-neighbor event timing as a local four-event sequence.
+    // Keeping the outer events as anchors avoids distorting other beats.
+    // Candidate windows overlap on both sides of SCR to capture either
+    // K,S,K,K or K,K,S,K, including the next two key chords.
+    function clusters(side, sc) {
+      const chosen = notes.filter(n => n.side === side && usable(n) && Math.abs(n.atMs - sc.atMs) < 540)
+        .sort((a, b) => a.atMs - b.atMs || a.id - b.id);
+      const groups = [];
+      for (const n of chosen) {
+        const last = groups[groups.length - 1];
+        if (last && Math.abs(last.t - n.atMs) < eps) last.notes.push(n);
+        else groups.push({ t: n.atMs, notes: [n] });
+      }
+      return groups;
+    }
+    function refineWindow(nodes) {
+      if (nodes.length !== 4) return;
+      const first = nodes[0], last = nodes[3];
+      if (last.t - first.t < 90 || last.t - first.t > 640) return;
+      const events = nodes.map(g => ({ notes: g.notes.slice(), t: g.t }));
+      const ids = new Set(events.flatMap(g => g.notes.map(n => n.id)));
+      // Do not combine unrelated SCRs inside the same short window.
+      const allS = events.flatMap(g => g.notes.filter(n => n.key === 0));
+      if (allS.length !== 1) return;
+      const base = (last.t - first.t) / 3;
+      const bounds = events.map(g => [Math.max(lo, ...g.notes.map(n => n.ms - limit)), Math.min(hi - .01, ...g.notes.map(n => n.ms + limit))]);
+      if (bounds.some(([a, b]) => a > b)) return;
+      function energy(ts) {
+        let val = 0;
+        for (let i = 0; i < 3; i++)val += 4 * Math.pow((ts[i + 1] - ts[i] - base) / 70, 2);
+        for (let i = 0; i < 4; i++)for (const n of events[i].notes) {
+          const d = Math.abs(ts[i] - n.ms);
+          val += Math.pow(d / 67, 2) + Math.pow(Math.max(0, d - limit * .75) / (limit * .25), 2);
+        }
+        return val;
+      }
+      let ts = events.map(g => g.t);
+      const before = energy(ts);
+      // Alternate coordinate descent over the two interior groups.
+      for (let pass = 0; pass < 3; pass++)for (const i of (pass % 2 ? [2, 1] : [1, 2])) {
+        const [min, max] = bounds[i];
+        const candidates = new Set([ts[i], min, max, events[i].notes.reduce((z, n) => z + n.ms, 0) / events[i].notes.length, first.t + i * base]);
+        for (let t = Math.ceil(min / 5) * 5; t <= max; t += 5)candidates.add(t);
+        let best = ts[i], score = energy(ts);
+        for (const t of candidates) {
+          if (t < min - .00001 || t > max + .00001 || t - ts[i - 1] < 22 || ts[i + 1] - t < 22) continue;
+          // Other parts of the same window are checked by their sequence;
+          // check only notes OUTSIDE this window for lane collisions.
+          const group = events[i].notes;
+          let invalid = false;
+          for (const n of group) for (const q of notes) {
+            if (ids.has(q.id) || q.side !== n.side || !usable(q)) continue;
+            if (q.key === n.key && Math.abs(q.atMs - t) < (n.key === 0 ? 45 : 55)) invalid = true;
+            if (q.key === 0 && n.key !== 0 && Math.abs(q.atMs - t) < eps && !adjacentScratchKeys(group.filter(x => x.key !== 0).map(x => x.key), n.side, opts)) invalid = true;
+          }
+          if (invalid) continue;
+          const tmp = ts.slice();
+          tmp[i] = t;
+          const v = energy(tmp);
+          if (v < score - .00005) {
+            score = v;
+            best = t;
+          }
+        }
+        ts[i] = best;
+      }
+      if (energy(ts) >= before - .025) return;
+      // Cross-check chord feasibility against every note at final candidate time.
+      const saved = events.map(g => g.notes.map(n => n.atMs));
+      for (let i = 1; i <= 2; i++)setGroup(events[i].notes, ts[i]);
+      const okay = events.slice(1, 3).every((g, i) => validAt(g.notes, ts[i + 1]));
+      if (!okay) {
+        events.forEach((g, i) => g.notes.forEach((n, j) => {
+          n.atMs = saved[i][j];
+        }));
+        return;
+      }
+      report.smoothed = (report.smoothed || 0) + 1;
+      report.neighborMoves = (report.neighborMoves || 0) + events.slice(1, 3).flatMap(g => g.notes).filter(n => Math.abs(n.atMs - n.ms) > 0.01).length;
+    }
+    for (const sc of notes.filter(n => n.key === 0 && usable(n) && isInRange(n, limits))) {
+      // Only smooth a real impossible scratch, or a neighboring compressed
+      // pattern previously repaired. Ordinary adjacent SCRs are left alone.
+      if (!report.actions.some(a => a.id === sc.id)) continue;
+      for (let pass = 0; pass < 2; pass++) {
+        const gs = clusters(sc.side, sc), idx = gs.findIndex(g => g.notes.includes(sc));
+        if (idx < 0) continue;
+        const slices = [[idx - 1, idx + 2], [idx - 2, idx + 1]];
+        for (const [a, b] of slices) if (a >= 0 && b < gs.length) refineWindow(gs.slice(a, b + 1));
+      }
+    }
+    // Adjacent SCRs are NOT immutable. If a nearby key-only grid rewrite
+    // compressed a repeated lane, an early SCR with the attached key kept at
+    // its native time can be more natural (NEMESIS 9). Only apply in this
+    // narrow situation, with enough free time before it.
+    for (const sc of notes.filter(n => n.key === 0 && usable(n) && isInRange(n, limits))) {
+      const attached = notes.filter(n => n.side === sc.side && n.key !== 0 && usable(n) && Math.abs(n.ms - sc.ms) < eps);
+      if (!attached.length || !adjacentScratchKeys(attached.map(n => n.key), sc.side, opts)) continue;
+      const next = notes.filter(n => n.side === sc.side && n.key !== 0 && usable(n) && n.ms > sc.ms + 1 && n.ms < sc.ms + 330)
+        .sort((a, b) => a.ms - b.ms);
+      const hasCloseRepeats = next.some((n, i) => next.slice(i + 1).some(q => n.key === q.key && q.ms - n.ms > 100 && q.ms - n.ms < 240));
+      if (!hasCloseRepeats || opts.scratchStrategy === 'late') continue;
+      const previous = notes.filter(n => n.side === sc.side && usable(n) && n.id !== sc.id && !attached.includes(n) && n.atMs < sc.ms - 1).sort((a, b) => b.atMs - a.atMs)[0];
+      const t = sc.ms - Math.min(60, limit);
+      if (previous && t - previous.atMs < 75) continue;
+      if (!validAt([sc], t) || !validAt(attached, sc.ms)) continue;
+      const previousTimes = attached.map(n => n.atMs), old = sc.atMs;
+      setGroup(attached, sc.ms);
+      sc.atMs = t;
+      // The now-independent key line follows its original timing.
+      if (next[0] && next[0].atMs - sc.ms < 45) {
+        sc.atMs = old;
+        attached.forEach((n, i) => n.atMs = previousTimes[i]);
+        continue;
+      }
+      const action = report.actions.find(a => a.id === sc.id);
+      if (action) action.adjacentIds = action.adjacentIds.filter(id => !attached.some(n => n.id === id));
+      report.adjacentSplit = (report.adjacentSplit || 0) + 1;
+    }
+    // Preserve a pair of genuinely playable SOURCE adjacent scratches at
+    // close spacing. In the NEMESIS 39-40 boundary, smoothing was detaching
+    // the key of the SECOND 1S and moving it onto the FIRST scratch.
+    // Only do this for consecutive source-valid adjacent chords which were
+    // not themselves repaired as impossible scratches. Do not overwrite a
+    // chord if restoring both would introduce a new collision.
+    const sourceAdjacent = notes.filter(n => n.key === 0 && usable(n) && isInRange(n, limits))
+      .map(sc => ({ sc, keys: notes.filter(n => n.side === sc.side && n.key !== 0 && usable(n) && Math.abs(n.ms - sc.ms) < eps) }))
+      .filter(g => g.keys.length && adjacentScratchKeys(g.keys.map(n => n.key), g.sc.side, opts)
+        && !report.actions.some(a => a.id === g.sc.id));
+    for (const side of [1, 2]) {
+      const ordered = sourceAdjacent.filter(g => g.sc.side === side).sort((a, b) => a.sc.ms - b.sc.ms);
+      for (let i = 1; i < ordered.length; i++) {
+        const prev = ordered[i - 1], curr = ordered[i];
+        const dt = curr.sc.ms - prev.sc.ms;
+        if (dt <= eps || dt > 150) continue;
+        const all = [prev.sc, ...prev.keys, curr.sc, ...curr.keys];
+        const old = all.map(n => n.atMs);
+        if (old.every((t, j) => Math.abs(t - all[j].ms) < eps)) continue;
+        for (const n of all) n.atMs = n.ms;
+        if (!validAt([prev.sc, ...prev.keys], prev.sc.ms) || !validAt([curr.sc, ...curr.keys], curr.sc.ms)) {
+          all.forEach((n, j) => {
+            n.atMs = old[j];
+          });
+          continue;
+        }
+        report.adjacentPairRestored = (report.adjacentPairRestored || 0) + 1;
+      }
+    }
+    for (const action of report.actions) {
+      const sc = notes.find(n => n.id === action.id);
+      const distant = notes.filter(n => action.peerIds.includes(n.id) && !action.adjacentIds.includes(n.id));
+      if (!sc || !distant.length) continue;
+      action.scratchDeltaMs = sc.atMs - sc.ms;
+      action.keyDeltasMs = distant.map(n => n.atMs - n.ms);
+      action.gapMs = Math.min(...distant.map(n => Math.abs(n.atMs - sc.atMs)));
+    }
+  }
+  // Final automatic safety pass. Local scratch smoothing may reintroduce an
+  // upward same-lane overlap after the grid optimizer has checked it.
+  // Never silently modify saved user edits: this only runs inside optimize().
+  // 後続同一レーンへの接近を最終確認し、危険な自動移動を一部戻す。
+  function enforceHamburgerFinal(chart, notes, limits, opts) {
+    const byId = new Map(notes.map(n => [n.id, n]));
+    const corrected = new Map();
+    const warning = Number(opts.hamburgerWarnMs) || 0;
+    for (let pass = 0; pass < 3; pass++) {
+      let changed = false;
+      // Check ALL tap notes, including notes not initially selected for grid
+      // conversion, plus their neighbors outside the visible generation range.
+      for (const n of notes) {
+        if (n.kind !== 'tap' || n.skipped || !isInRange(n, limits)) continue;
+        const base = chart.notes.find(x => x.id === n.id) || n;
+        const nextSrc = nextSameLane(chart, base);
+        if (!nextSrc) continue;
+        const next = byId.get(nextSrc.id) || nextSrc;
+        const originalGap = nextSrc.ms - base.ms;
+        const actualGap = next.atMs - n.atMs;
+        const movesUp = n.atMs > base.ms + 1e-6;
+        const autoRisk = movesUp && hamburgerAutoRisk(chart, base, n.atMs, opts.hamburgerFraction);
+        const timeRisk = movesUp && hamburgerRisk(chart, base, n.atMs, warning);
+        const newCollision = actualGap <= warning + 1e-6 && originalGap > warning + 1e-6;
+        if (autoRisk || timeRisk || (newCollision && movesUp)) {
+          if (Math.abs(n.atMs - base.ms) > 1e-6) {
+            n.atMs = base.ms;
+            corrected.set(n.id, autoRisk ? '上寄せ許容割合' : timeRisk ? '後続ノーツへの接近' : '後続との移動後間隔');
+            changed = true;
+          }
+        } else if (newCollision && next.kind === 'tap' && !next.skipped && isInRange(next, limits) && next.atMs < nextSrc.ms - 1e-6) {
+          // The later note was shifted earlier into the previous note's
+          // judgment window; restore the later note rather than the earlier one.
+          next.atMs = nextSrc.ms;
+          corrected.set(next.id, '先行ノーツへの接近');
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    return { count: corrected.size, ids: [...corrected.keys()], details: [...corrected.entries()] };
+  }
+  // 全体の自動生成パイプライン入口。
+  // 鍵盤格子化 → 任意の無理皿補正 → ハンバーガー理論の最終検証。
+  function optimize(chart, range, options) {
+    const opts = {      
+...defaults, ...options,
+      maxChord: 8, maxSpan: 6, scratchReach: 7, avoidPatterns: false, scratchSmooth: true    
+};
+    chart = prepareForOptimization(chart, opts);
+    opts.grid = String(opts.grid);
+    if (!['6', '8'].includes(opts.grid)) throw Error('格子は8分か6分を選択してください');
+    if (![.5, 1, 2].includes(Number(opts.bpmMultiplier))) throw Error('表示倍率が無効です');
+    const discardSet = new Set((opts.skipIds || []).map(Number));
+    if (!Number.isFinite(opts.marginMs) || opts.marginMs <= 0) throw Error('許容ずれは0より大きくしてください');
+    const limits = rangeBounds(chart, range);
+    if (limits.end <= limits.start) throw Error('終了位置は開始位置より後にしてください');
+    const selected = chart.notes.filter(n => n.kind === 'tap' && n.key !== 0 && !discardSet.has(n.id) && isInRange(n, limits));
+    if (selected.length > 3200) throw Error('自動生成対象が高密度すぎます（3200ノーツ超）。サポート対象外です');
+    // At every point between two sixth-note grid lines, the worst-case offset
+    // is half the interval: 20000 / effectiveBPM ms. Reserve ~20ms of GOOD slack.
+    const effectiveBPM = (chart.tempo?.bpmMin || chart.meta.bpm) * (Number(opts.bpmMultiplier) || 1);
+    const maxSixthError = 20000 / effectiveBPM;
+    const safetyAllowance = Math.min(opts.marginMs, 116.67 - 20);
+    const variableTempo = !!chart.tempo?.events?.length;
+    const safetyWarning = opts.grid === '6' && maxSixthError > safetyAllowance + 1e-9
+      ? (variableTempo ? `低BPM区間では6分格子への移動量が大きくなります（最小BPM換算で最大約${maxSixthError.toFixed(1)}ms）。許容幅を超えるノーツの自動移動は見送ります。` : `譜面のBPMが十分速くないため、6分餡蜜を自動適用できません。実効BPM ${effectiveBPM.toFixed(1)} では最大ずれ約${maxSixthError.toFixed(1)}ms、推奨上限 ${safetyAllowance.toFixed(1)}ms です。譜面の表示倍率を確認するか、8分餡蜜を選択してください。`) : null;
+    if (safetyWarning && !chart.tempo?.events?.length) {
+      const unchanged = chart.notes.map(n => ({ ...n, atMs: n.ms, skipped: discardSet.has(n.id) }));
+      const selectedFull = chart.notes.filter(n => n.kind === 'tap' && isInRange(n, limits));
+      const grid = selected.filter(n => gridAligned(chart, n.beat, n.bar, 1e-6, opts)).length;
+      return {        
+notes: unchanged, groups: [], range, options: opts, blocked: true, safetyWarning, diagnostics: null,
+        gridBefore: grid, gridAfter: grid, hardBefore: countHardPatterns(unchanged.filter(n => isInRange(n, limits)), false).chords,
+        hardAfter: countHardPatterns(unchanged.filter(n => isInRange(n, limits)), true).chords,
+        selectedCount: selected.length, skippedCount: selectedFull.length - selected.length,
+        originalStrikes: countStrikes(selected), generatedStrikes: countStrikes(selected)      
+};
+    }
+    const assignments = [], diagnostics = { movedDown: 0, movedUp: 0, alreadyGrid: 0, tooFar: 0, collision: 0, chord: 0, hold: 0, outsideRange: 0, pattern: 0 };
+    for (const side of [1, 2]) {
+      const result = optimizeSide(chart, selected.filter(n => n.side === side), side, opts, limits, discardSet);
+      assignments.push(...result.positions);
+      for (const [key, value] of Object.entries(result.statuses)) diagnostics[key] += value;
+    }
+    const map = new Map(assignments.map(x => [x.id, x.atMs]));
+    const current = chart.notes.map(n => ({ ...n, atMs: map.get(n.id) ?? n.ms, skipped: discardSet.has(n.id) }));
+    const scratchReport = resolveScratches(chart, current, limits, opts);
+    if (opts.autoScratch) refineScratchNeighborhood(chart, current, limits, opts, scratchReport);
+    const hamburgerRollback = enforceHamburgerFinal(chart, current, limits, opts);
+    const updated = current.filter(n => n.kind === 'tap' && !n.skipped && isInRange(n, limits));
+    const gridBefore = selected.filter(n => gridAligned(chart, n.beat, n.bar, 1e-6, opts)).length;
+    const gridAfter = updated.filter(n => gridAligned(chart, msToBeat(chart, n.atMs), n.bar, 1e-6, opts)).length;
+    const pressedBefore = chart.notes.filter(n => n.kind !== 'hold-end' && n.kind !== 'short-hold-end' && !discardSet.has(n.id) && isInRange(n, limits));
+    const pressedAfter = current.filter(n => n.kind !== 'hold-end' && n.kind !== 'short-hold-end' && !n.skipped && isInRange(n, limits));
+    return {      
+notes: current, groups: [], range, options: opts, diagnostics, scratchReport, hamburgerRollback, gridBefore, gridAfter,
+      hardBefore: countHardPatterns(pressedBefore, false).chords,
+      hardAfter: countHardPatterns(pressedAfter, true).chords,
+      selectedCount: selected.length, skippedCount: discardSet.size, originalStrikes: countStrikes(selected),
+      generatedStrikes: countStrikes(updated.map(n => ({ ...n, ms: n.atMs })))    
+};
+  }
+  function countStrikes(notes) {
+    const s = new Set(notes.map(n => n.side + ':' + n.ms.toFixed(6)));
+    return s.size;
+  }
+  // 以前の作業JSON形式への互換機能。公開UIでは使用しない。
+  function packProject(sourceChart, result, playOption = 'OFF/OFF') {
+    // Preserve edits, skipped notes, grid settings; source notes remain untouched.
+    return {      
+type: 'anmitsu-project', version: 6, savedAt: new Date().toISOString(),
+      sourceChart: { ...sourceChart, notes: sourceChart.notes.map(n => ({ ...n, atMs: n.ms })) },
+      playOption,
+      result: {        
+range: result.range, options: result.options,
+        adjustments: result.notes.filter(n => n.kind === 'tap' && Math.abs(n.atMs - n.ms) > 1e-7)
+          .map(n => [n.id, Number(n.atMs.toFixed(6))]),
+        skippedIds: result.notes.filter(n => n.kind === 'tap' && n.skipped).map(n => n.id)      
+}    
+};
+  }
+  // 以前の作業JSON形式からの復元機能。公開UIでは使用しない。
+  function unpackProject(data) {
+    if (!data || data.type !== 'anmitsu-project' || ![1, 2, 3, 4, 5, 6].includes(data.version) || !data.result) throw Error('対応する保存形式ではありません');
+    // v0.3 projects held their original chart in `chart`; those are OFF/OFF.
+    const sourceChart = data.version >= 2 ? data.sourceChart : data.chart;
+    if (!sourceChart || !Array.isArray(sourceChart.notes)) throw Error('譜面データがありません');
+    const measures = sourceChart.meta?.measure;
+    if (!Number.isInteger(measures) || measures < 1 || measures > 512
+      || sourceChart.notes.length > 4500 || !Array.isArray(sourceChart.lengths)
+      || !Array.isArray(sourceChart.startTicks) || sourceChart.lengths.length <= measures
+      || sourceChart.startTicks.length <= measures) throw Error('作業JSONの小節・ノーツ数が不正です');
+    for (const len of sourceChart.lengths) if (!Number.isInteger(len) || len < 24 || len > 3072) throw Error('作業JSONの小節長が不正です');
+    for (const t of sourceChart.startTicks) if (!Number.isFinite(t) || t < 0 || t > 10_000_000) throw Error('作業JSONの小節位置が不正です');
+    if (!Number.isFinite(sourceChart.meta?.bpm) || sourceChart.meta.bpm <= 0 || sourceChart.meta.bpm > 1000) throw Error('作業JSONのBPMが不正です');
+    for (const n of sourceChart.notes) {
+      if (!n || !Number.isInteger(n.id) || !Number.isFinite(n.ms) || !Number.isFinite(n.beat)
+        || n.ms < 0 || n.ms > 100_000_000 || n.beat < 0 || n.beat > 100_000
+        || ![1, 2].includes(n.side) || !Number.isInteger(n.key) || n.key < 0 || n.key > 7
+        || !Number.isInteger(n.bar) || n.bar < 0 || n.bar > measures
+        || !['tap', 'hold-start', 'hold-end', 'short-hold-end'].includes(n.kind))
+        throw Error('作業JSONに不正なノーツがあります');
+    }
+    if (sourceChart.holdSegments && (!Array.isArray(sourceChart.holdSegments) || sourceChart.holdSegments.length > 3000)) throw Error('作業JSONのCN定義が不正です');
+    if (sourceChart.tempo?.timeline && (!Array.isArray(sourceChart.tempo.timeline) || sourceChart.tempo.timeline.length > 3001
+      || sourceChart.tempo.timeline.some(t => !Number.isFinite(t.beat) || !Number.isFinite(t.ms) || !Number.isFinite(t.bpm) || t.bpm <= 0 || t.bpm > 1000))) throw Error('作業JSONのBPM定義が不正です');
+    if (data.result.adjustments && (!Array.isArray(data.result.adjustments) || data.result.adjustments.length > 4500
+      || data.result.adjustments.some(a => !Array.isArray(a) || a.length !== 2 || !Number.isInteger(a[0]) || !Number.isFinite(a[1]) || a[1] < 0 || a[1] > 100_000_000))) throw Error('作業JSONのノーツ補正値が不正です');
+    const range = data.result.range;
+    if (!range || !Number.isInteger(range.startBar) || !Number.isInteger(range.endBar)
+      || range.startBar < 0 || range.endBar > measures || range.startBar > range.endBar
+      || (range.startBeat !== undefined && !Number.isFinite(range.startBeat))
+      || (range.endBeat !== undefined && !Number.isFinite(range.endBeat))) throw Error('作業JSONの選択小節範囲が不正です');
+    const playOption = data.version >= 2 ? data.playOption : 'OFF/OFF';
+    // Project v4-v5 used the reverse display multiplier convention.
+    // v3 already used the new convention and must NOT be inverted.
+    if (data.result.options !== undefined && (!data.result.options || typeof data.result.options !== 'object' || Array.isArray(data.result.options)))
+      throw Error('作業JSONの生成条件が不正です');
+    const options = { ...defaults, ...data.result.options };
+    if ([4, 5].includes(data.version)) options.bpmMultiplier = 1 / (Number(options.bpmMultiplier) || 1);
+    const chart = transformChart(sourceChart, playOption);
+    const effective = prepareForOptimization(chart, options);
+    const map = new Map(data.result.adjustments || []);
+    const discardSet = new Set((data.result.skippedIds || []).map(Number));
+    const notes = effective.notes.map(n => ({ ...n, atMs: map.has(n.id) ? Number(map.get(n.id)) : n.ms, skipped: discardSet.has(n.id) }));
+    const limits = rangeBounds(chart, data.result.range);
+    const selected = notes.filter(n => n.kind === 'tap' && !n.skipped && isInRange(n, limits));
+    const pressed = notes.filter(n => n.kind !== 'hold-end' && n.kind !== 'short-hold-end' && isInRange(n, limits));
+    const original = selected.map(n => ({ ...n, atMs: n.ms }));
+    return {      
+sourceChart, chart, playOption, result: {        
+notes, range: data.result.range,
+        options, groups: [], diagnostics: null,
+        hardBefore: countHardPatterns(pressed, false).chords, hardAfter: countHardPatterns(pressed, true).chords,
+        selectedCount: selected.length, skippedCount: discardSet.size, originalStrikes: countStrikes(original),
+        generatedStrikes: countStrikes(selected.map(n => ({ ...n, ms: n.atMs })))      
+}    
+};
+  }
+  const api = {    
+extractChart, parseRawData, optimize, packProject, unpackProject, transformChart, PLAY_OPTIONS,
+    beatToMs, msToBeat, bpmAtBeat, bpmLabel, makeTempoMap,
+    hardPatternTags, countHardPatterns, gridTargets, gridStep, gridAligned, beatsInBar, barStartBeat, rangeBounds, isInRange, defaults, countStrikes, hashString,
+    musicalBPM, hamburgerRisk, hamburgerAutoRisk, nextSameLane, enforceHamburgerFinal, JUDGMENT_HALF_WIDTH_MS, prepareForOptimization, adjacentScratchKeys, resolveScratches  
+};
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root) root.AnmitsuEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script src="./charts.js"></script>
+<script>
+/* ================================================================
+ * 【APP】画面表示・入力操作・画像保存
+ * HTMLの id と、$("id") による参照はセットで変更してください。
+ * 公開画面に見えない旧JSON関連関数も、互換用として維持しています。
+ * ================================================================ */
+(() => {
+  'use strict';
+  const E = window.AnmitsuEngine;
+  const $ = id => document.getElementById(id);
+  const SVG = 'http://www.w3.org/2000/svg';
+  let sourceChart = null, chart = null, result = null, selectedId = null, layout = [], guardScroll = false, drag = null;
+  let optionStates = new Map(), activePlayOption = "OFF/OFF";
+  // Only explicit USER edits are persisted as overrides. Auto-generated positions
+  // are deterministic and rebuilt when visiting another measure range.
+  let manualEdits = new Map(), dirty = false;
+  // Practice-only "air presses" are never inserted into the original chart.
+  // IDs are negative so they cannot collide with decoded Textage note IDs.
+  let airNotesByOption = new Map(), nextAirId = -1;
+  // Non-optimized intervals are absolute source-time intervals (milliseconds).
+  // They are independent of the viewed measure range and of the optimizer output.
+  let exclusionsByOption = new Map(), nextExcludeId = 1, selectedMaskId = null, maskDrag = null;
+  let undoStack = [], redoStack = [];
+  // Whole-chart automatic generation runs only when the user presses Generate.
+  // The display range is merely a viewport over the saved, deterministic result.
+  let autoBaseline = null, generated = false;
+  const MAX_HISTORY = 100;
+  function currentExclusions() {
+    if (!exclusionsByOption.has(activePlayOption)) exclusionsByOption.set(activePlayOption, []);
+    return exclusionsByOption.get(activePlayOption);
+  }
+  function excludedTime(ms) {
+    return currentExclusions().some(z => ms >= z.startMs - 1e-7 && ms < z.endMs - 1e-7);
+  }
+  // Canonical union of source-time intervals. Keep the edited interval's ID
+  // when it overlaps a neighbor, so the selected handle survives a merge.
+  // Call AFTER snapshot() and BEFORE checkpoint() so undo restores the
+  // original interval, not the already-merged union.
+  function mergeExclusions(preferredId = null) {
+    const arr = currentExclusions().slice().sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+    const union = [];
+    let merged = 0;
+    for (const z of arr) {
+      const last = union[union.length - 1];
+      if (last && z.startMs <= last.endMs + 1e-7) {
+        last.endMs = Math.max(last.endMs, z.endMs);
+        if (z.id === preferredId) last.id = z.id;
+        merged++;
+      } else union.push({ ...z });
+    }
+    exclusionsByOption.set(activePlayOption, union);
+    if (selectedMaskId !== null && !union.some(z => z.id === selectedMaskId)) selectedMaskId = union.find(z => z.startMs <= arr.find(q => q.id === selectedMaskId)?.startMs && z.endMs >= arr.find(q => q.id === selectedMaskId)?.endMs)?.id ?? null;
+    return merged;
+  }
+  function noteExcluded(n) {
+    return n.kind !== 'air' && excludedTime(n.ms);
+  }
+  // Undo/Redo用：配置と編集状態をJSON化して記録する。
+  function snapshot() {
+    return JSON.parse(JSON.stringify({      
+playOption: activePlayOption, range: getRange(), options: getOptions(),
+      overrides: [...manualEdits].map(([k, m]) => [k, [...m]]),
+      airNotes: [...airNotesByOption].map(([k, m]) => [k, [...m]]),
+      exclusions: [...exclusionsByOption], nextAirId, nextExcludeId, selectedMaskId,
+      generated, autoBaseline    
+}));
+  }
+  function updateHistoryButtons() {
+    $('undo').disabled = !undoStack.length;
+    $('redo').disabled = !redoStack.length;
+  }
+  function checkpoint(before) {
+    if (!before) return;
+    const now = snapshot();
+    if (JSON.stringify(before) === JSON.stringify(now)) return;
+    undoStack.push(before);
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+    redoStack = [];
+    updateHistoryButtons();
+  }
+  function restoreSnapshot(snap) {
+    activePlayOption = snap.playOption;
+    $('playOption').value = activePlayOption;
+    chart = E.transformChart(sourceChart, activePlayOption);
+    manualEdits = new Map((snap.overrides || []).map(([k, items]) => [k, new Map(items)]));
+    airNotesByOption = new Map((snap.airNotes || []).map(([k, items]) => [k, new Map(items)]));
+    exclusionsByOption = new Map((snap.exclusions || []).map(([k, items]) => [k, items.map(z => ({ ...z }))]));
+    nextAirId = snap.nextAirId;
+    nextExcludeId = snap.nextExcludeId;
+    selectedMaskId = snap.selectedMaskId;
+    generated = !!snap.generated;
+    autoBaseline = snap.autoBaseline || null;
+    setRange(snap.range);
+    setOptions(snap.options);
+    rebuildCurrent({ scroll: false });
+    dirty = true;
+    editNotice();
+    updateHistoryButtons();
+  }
+  function undo() {
+    if (!undoStack.length || !chart) return;
+    const now = snapshot();
+    restoreSnapshot(undoStack.pop());
+    redoStack.push(now);
+    updateHistoryButtons();
+    message('直前の編集を元に戻しました。', 'success');
+  }
+  function redo() {
+    if (!redoStack.length || !chart) return;
+    const now = snapshot();
+    restoreSnapshot(redoStack.pop());
+    undoStack.push(now);
+    updateHistoryButtons();
+    message('編集をやり直しました。', 'success');
+  }
+  function resetHistory() {
+    undoStack = [];
+    redoStack = [];
+    updateHistoryButtons();
+  }
+
+  function currentAirNotes() {
+    if (!airNotesByOption.has(activePlayOption)) airNotesByOption.set(activePlayOption, new Map());
+    return airNotesByOption.get(activePlayOption);
+  }
+  function airInRange(n) {
+    return !!(result && E.isInRange(n, E.rangeBounds(chart, result.range)));
+  }
+  function relocateAir(n, time) {
+    n.ms = time;
+    n.atMs = time;
+    n.beat = E.msToBeat(chart, time);
+    let bar = 0;
+    for (let i = 0; i <= chart.meta.measure; i++) {
+      if (E.barStartBeat(chart, i) <= n.beat + 1e-8) bar = i; else break;
+    }
+    n.bar = bar;
+    n.tick = (n.beat - E.barStartBeat(chart, bar)) * 96;
+  }
+  // 空押しの巻き込み警告は「元譜面の同じレーンの実ノーツ」とだけ照合する。
+  // 空押し同士は比較しない。餡蜜後の移動済みノーツの打鍵時刻とも比較しない。
+  // 捨てノーツも実機の元譜面には存在するため、警告対象から除外しない。
+  function airRisk(n) {
+    if (!chart) return null;
+    const threshold = Math.max(0, number('airWarnMs') || 0);
+    let best = null;
+    for (const base of chart.notes) {
+      if (base.side !== n.side || base.key !== n.key) continue;
+      const gap = Math.abs(n.atMs - base.ms);
+      if (gap <= threshold + 1e-8 && (!best || gap < best.distanceMs)) {
+        best = { id: base.id, distanceMs: gap, origin: '元譜面' };
+      }
+    }
+    // CN/BSSを保持している最中は端点との距離に関係なく再打鍵できない。
+    // 元譜面の保持区間だけを調べ、空押し同士は引き続き無視する。
+    for (const h of chart.holdSegments || []) if (h.side === n.side && h.key === n.key) {
+      const start = E.beatToMs(chart, h.startBeat), end = E.beatToMs(chart, h.endBeat);
+      if (n.atMs >= start && n.atMs <= end) return { id: null, distanceMs: 0, origin: 'ホールド中' };
+    }
+    return best;
+  }
+  function airRiskDescription(risk) {
+    return risk.origin === 'ホールド中'
+      ? '元譜面の同レーンのCN/BSS保持区間と重なっています'
+      : `元譜面の同レーンのノーツ #${risk.id} と${risk.distanceMs.toFixed(1)}ms差です`;
+  }
+
+  const view = { width: 600, pad: 48, step: 26, keyWidth: 23, scratchWidth: 44, scratchSlot: 46, gutter: 50, barGap: 20, top: 39 };
+  const number = id => Number($(id).value);
+  function message(text, type = '') {
+    const el = $('message');
+    el.textContent = text;
+    el.className = 'info ' + type;
+  }
+  function getRange() {
+    return { startBar: Math.round(number('startBar')), startBeat: 0, endBar: Math.round(number('endBar')), endBeat: chart ? E.beatsInBar(chart, Math.round(number('endBar'))) : 4 };
+  }
+  // HTMLの詳細設定・基本設定をエンジン用オプションへ読み替える。
+  function getOptions() {
+    return {      
+...E.defaults, marginMs: number('margin'), grid: $('gridMode').value,
+      bpmMultiplier: number('bpmMultiplier'), maxChord: 8, maxSpan: 6, scratchReach: 7, avoidPatterns: false, scratchSmooth: true,
+      hamburgerFraction: number('hamburgerFraction') / 100, hamburgerWarnMs: number('hamburgerWarnMs'),
+      shortCnAsTap: $('shortCnAsTap').checked, shortCnMaxMs: number('shortCnMaxMs'),
+      autoScratch: $('autoScratch').checked, scratchStrategy: $('scratchStrategy').value,
+      // 無理皿の移動上限・最小間隔・ずれの重みは E.defaults から引き継ぐ（UI非公開）。
+      adjacentScratch: $('adjacentScratch').value    
+};
+  }
+  function updateGenerateLabel() {
+    $('generate').textContent = '餡蜜生成';
+  }
+  function updateShortCnControl() {
+    $('shortCnMaxMs').disabled = !$('shortCnAsTap').checked;
+  }
+  function setRange(r) {
+    $('startBar').value = r.startBar;
+    $('endBar').value = r.endBar;
+  }
+  function setOptions(opts) {
+    $('margin').value = opts.marginMs ?? E.defaults.marginMs;
+    $('gridMode').value = String(opts.grid ?? E.defaults.grid);
+    $('bpmMultiplier').value = String(opts.bpmMultiplier ?? 1);
+    $('hamburgerFraction').value = Math.round(100 * (opts.hamburgerFraction ?? E.defaults.hamburgerFraction));
+    $('hamburgerWarnMs').value = opts.hamburgerWarnMs ?? E.defaults.hamburgerWarnMs;
+    $('shortCnAsTap').checked = !!opts.shortCnAsTap;
+    $('shortCnMaxMs').value = opts.shortCnMaxMs ?? E.defaults.shortCnMaxMs;
+    $('autoScratch').checked = opts.autoScratch !== false;
+    $('adjacentScratch').value = opts.adjacentScratch ?? E.defaults.adjacentScratch;
+    $('scratchStrategy').value = opts.scratchStrategy ?? E.defaults.scratchStrategy;
+    updateShortCnControl();
+    updateGenerateLabel();
+  }
+  function currentOverrides() {
+    if (!manualEdits.has(activePlayOption)) manualEdits.set(activePlayOption, new Map());
+    return manualEdits.get(activePlayOption);
+  }
+  function editNotice() {
+    const count = [...manualEdits.values()].reduce((z, m) => z + m.size, 0);
+    const target = $('editStatus');
+    if (!target) return;
+    target.className = dirty ? 'dirty' : '';
+    target.textContent = dirty && count ? `手動で調整したノーツがあります（${count}件）。` : '';
+  }
+  function markDirty() {
+    dirty = true;
+    editNotice();
+  }
+  function rememberState() {
+    if (!result || !chart) return;
+    optionStates.set(activePlayOption, { range: { ...result.range }, options: { ...result.options } });
+  }
+  function inCurrentRange(id) {
+    const n = chart?.notes?.find(n => n.id === id);
+    return !!(n && E.isInRange(n, E.rangeBounds(chart, getRange())));
+  }
+  function overrideIntoResult() {
+    const overrides = currentOverrides();
+    for (const n of result.notes) {
+      const v = overrides.get(n.id);
+      if (!v || n.kind !== 'tap') continue;
+      if (Number.isFinite(v.atMs)) n.atMs = v.atMs;
+      if (typeof v.skipped === 'boolean') n.skipped = v.skipped;
+    }
+    // A mask affects auto AND manual shifts, but does not destroy stored edits.
+    for (const n of result.notes) if (noteExcluded(n)) {
+      n.atMs = n.ms;
+      n.skipped = false;
+    }
+    // Practice-only notes are omitted within a masked interval, but preserved.
+    result.notes.push(...[...currentAirNotes().values()].filter(n => airInRange(n) && !excludedTime(n.ms)).map(n => ({ ...n })));
+  }
+  function wholeChartRange() {
+    const end = chart.meta.measure;
+    return { startBar: 0, startBeat: 0, endBar: end, endBeat: E.beatsInBar(chart, end) };
+  }
+  // 現在の表示小節だけを再描画。
+  // 餡蜜はここで全小節再計算せず、保存済み autoBaseline を参照。
+  function rebuildCurrent({ scroll = true, announce = false } = {}) {
+    if (!chart) return false;
+    try {
+      sanitizeRange();
+      const visible = getRange(), limits = E.rangeBounds(chart, visible);
+      if (limits.end <= limits.start) throw Error('範囲の開始位置が終了位置以上です');
+      const available = generated && !!autoBaseline;
+      result = available ? { ...autoBaseline, range: visible, notes: autoBaseline.notes.map(n => ({ ...n })) } :
+        {          
+notes: chart.notes.map(n => ({ ...n, atMs: n.ms, skipped: false })), range: visible, options: getOptions(),
+          groups: [], diagnostics: null, preview: true        
+};
+      if (available) overrideIntoResult();
+      selectedId = null;
+      render();
+      if (scroll) scrollToStart();
+      rememberState();
+      editNotice();
+      setButtons();
+      if (announce) message(available ? (result.safetyWarning || '譜面全体の餡蜜生成が完了しました。表示小節を変更しても同じ生成結果を使います。') : '自動生成前です。', result.safetyWarning ? 'warning' : 'success');
+      return true;
+    } catch (e) {
+      message('表示更新エラー: ' + e.message, 'error');
+      console.error(e);
+      return false;
+    }
+  }
+  function switchPlayOption() {
+    if (!sourceChart) return;
+    const nextOption = $('playOption').value;
+    if (nextOption === activePlayOption) return;
+    if (!window.confirm('譜面の配置を変更すると、現在の餡蜜生成結果と手動編集（空押し・餡蜜解除を含む）は失われます。\n配置を変更しますか？')) {
+      $('playOption').value = activePlayOption;
+      return;
+    }
+    rememberState();
+    selectedMaskId = null;
+    manualEdits = new Map();
+    airNotesByOption = new Map();
+    exclusionsByOption = new Map();
+    nextAirId = -1;
+    nextExcludeId = 1;
+    dirty = false;
+    resetHistory();
+    activePlayOption = nextOption;
+    chart = E.transformChart(sourceChart, activePlayOption);
+    // Changing the play arrangement always requires an explicit Generate click.
+    generated = false;
+    autoBaseline = null;
+    const state = optionStates.get(activePlayOption);
+    if (state) {
+      setRange(state.range);
+      setOptions(state.options);
+    }
+    rebuildCurrent({ scroll: true });
+    message(`配置を ${activePlayOption} に変更しました。「餡蜜生成」を押してください。`, 'success');
+  }
+  function setButtons() {
+    $('generate').disabled = !chart;
+    for (const id of ['reset', 'exportPNG']) $(id).disabled = !(chart && generated);
+    $('prevBars').disabled = !chart || number('startBar') <= 0;
+    $('nextBars').disabled = !chart || number('endBar') >= chart.meta.measure;
+    updateInspector();
+  }
+  function sanitizeRange() {
+    if (!chart) return;
+    const max = chart.meta.measure;
+    for (const id of ['startBar', 'endBar']) {
+      $(id).max = max;
+      $(id).min = 0;
+    }
+    $('maxVisibleBars').value = Math.min(32, Math.max(1, Math.round(number('maxVisibleBars')) || 4));
+    let start = Math.min(max, Math.max(0, Math.round(number('startBar')) || 0));
+    let end = Math.min(max, Math.max(0, Math.round(number('endBar')) || 0));
+    if (end < start) end = start;
+    const cap = Number($('maxVisibleBars').value);
+    if (end - start + 1 > cap) end = Math.min(max, start + cap - 1);
+    $('startBar').value = start;
+    $('endBar').value = end;
+
+  }
+  function scrollToStart() {
+    for (const id of ['originalScroll', 'resultScroll']) {
+      const el = $(id);
+      el.scrollTop = el.scrollHeight;
+    }
+  }
+  // 「餡蜜生成」ボタン。譜面全体で一度だけ E.optimize() を実行。
+  function generate() {
+    if (!chart) return;
+    clearReviewFocus();
+    const before = snapshot();
+    const overrides = currentOverrides();
+    const adjusted = [...overrides].filter(([id, v]) => Number.isFinite(v.atMs));
+    if (adjusted.length && !window.confirm(`この配置には手動変更が ${adjusted.length} 件あります。全小節の餡蜜を生成し直すと手動のずれ量は上書きされます。捨て指定・空押し・解除区間は残します。続行しますか？`)) return;
+    const skippedIds = [...overrides].filter(([id, v]) => v.skipped).map(([id]) => id);
+    message('全小節の餡蜜を生成中です…');
+    $('generate').disabled = true;
+    try {
+      // Do not depend on the visible 4-bar window. Optimize once for the full chart.
+      const next = E.optimize(chart, wholeChartRange(), { ...getOptions(), skipIds: skippedIds });
+      autoBaseline = next;
+      generated = true;
+      for (const [id, v] of adjusted) {
+        delete v.atMs;
+        if (v.skipped === undefined) overrides.delete(id);
+      }
+      if (adjusted.length) markDirty();
+      rebuildCurrent({ scroll: false, announce: true });
+      checkpoint(before);
+    } catch (e) {
+      console.error(e);
+      message('全小節の餡蜜生成に失敗しました: ' + e.message, 'error');
+      setButtons();
+    }
+  }
+  function updateRangeFrom(field) {
+    if (!chart) return;
+    const val = $(field).value;
+    if (val === '' || !Number.isFinite(Number(val))) return;
+    const max = chart.meta.measure, cap = Math.min(32, Math.max(1, Math.round(number('maxVisibleBars')) || 4));
+    let start = Math.min(max, Math.max(0, Math.round(number('startBar')) || 0));
+    let end = Math.min(max, Math.max(0, Math.round(number('endBar')) || 0));
+    if (field === 'startBar') {
+      if (end < start) end = start;
+    }
+    else if (field === 'endBar') {
+      if (end < start) start = end;
+      if (end - start + 1 > cap) start = end - cap + 1;
+    }
+    else if (field === 'maxVisibleBars') {
+      if (end - start + 1 > cap) end = Math.min(max, start + cap - 1);
+    }
+    $('startBar').value = start;
+    $('endBar').value = end;
+
+    // 表示する小節を手動で変更したら、巡回ハイライトを解除する。
+    clearReviewFocus();
+    // No confirmation: navigation never destroys manual overrides.
+    rebuildCurrent({ scroll: true });
+  }
+  // 別の楽曲へ切り替えるときの状態初期化。
+  function setSource(data) {
+    clearReviewFocus();
+    sourceChart = data;
+    autoBaseline = null;
+    generated = false;
+    activePlayOption = 'OFF/OFF';
+    optionStates = new Map();
+    manualEdits = new Map();
+    airNotesByOption = new Map();
+    exclusionsByOption = new Map();
+    nextExcludeId = 1;
+    selectedMaskId = null;
+    nextAirId = -1;
+    dirty = false;
+    resetHistory();
+    $('playOption').value = activePlayOption;
+    chart = E.transformChart(sourceChart, activePlayOption);
+    result = null;
+    const start = Math.min(1, chart.meta.measure);
+    const end = Math.min(start + 3, chart.meta.measure);
+    $('maxVisibleBars').value = 32;
+    $('airWarnMs').value = 500;
+    $('exportDimOutside').checked = false;
+    $('pngShowDeltas').checked = false;
+    $('pngTarget').value = 'comparison';
+    updateExportLabel();
+    $('showDeltas').checked = true;
+    setRange({ startBar: start, startBeat: 0, endBar: end, endBeat: E.beatsInBar(chart, end) });
+    setOptions(E.defaults);
+    selectedId = null;
+    setButtons();
+    rebuildCurrent({ scroll: true });
+    const m = chart.meta;
+    message(`「${m.title}」を選択しました。「譜面の配置」を確認して「餡蜜生成」を押してください。`, chart.warnings.length ? 'warning' : 'success');
+  }
+  const catalog = Array.isArray(window.AnmitsuCatalog) ? window.AnmitsuCatalog : [];
+  let activeSongId = '';
+  // 【追加曲の並び順】charts.js の AnmitsuCatalogOrder で指定。
+  // 登録譜面も同じ charts.js の window.AnmitsuCatalog へ追加します。
+  function initCatalog() {
+    const picker = $('songSelect');
+    const catalogOrder = window.AnmitsuCatalogOrder || [];
+    const order = new Map(catalogOrder.map((id, i) => [id, i]));
+    const sorted = [...catalog].sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
+    for (const song of sorted) {
+      const option = document.createElement('option');
+      option.value = song.id;
+      option.textContent = song.label;
+      picker.append(option);
+    }
+    if (!catalog.length) message('譜面リストの読み込みに失敗しました。', 'error');
+  }
+  // 曲選択：編集内容が失われる前に確認ダイアログを表示。
+  function selectSong(id) {
+    const found = catalog.find(s => s.id === id);
+    if (!found) {
+      $('songSelect').value = activeSongId;
+      return;
+    }
+    if (sourceChart) {
+      if (!window.confirm('曲を切り替えると、現在の餡蜜生成結果・手動編集・解除区間はすべて失われます。\n次の曲に切り替えますか？')) {
+        $('songSelect').value = activeSongId;
+        return;
+      }
+    }
+    try {
+      setSource(found.chart);
+      activeSongId = id;
+      $('songSelect').value = id;
+    } catch (e) {
+      console.error(e);
+      message('譜面の切替に失敗しました: ' + e.message, 'error');
+      $('songSelect').value = activeSongId;
+    }
+  }
+  // 「前の小節」「次の小節」ボタンで表示窓を1小節ずらす。
+  function moveBars(direction) {
+    if (!chart) return;
+    const cap = Math.max(1, Math.round(number('maxVisibleBars')) || 4);
+    const width = number('endBar') - number('startBar') + 1;
+    const step = 1;
+    const max = chart.meta.measure;
+    const start = Math.max(0, Math.min(max - width + 1, number('startBar') + step * direction));
+    $('startBar').value = start;
+    $('endBar').value = start + width - 1;
+    clearReviewFocus();
+    rebuildCurrent({ scroll: true });
+  }
+  async function readHTML(file) {
+    if (!file) return;
+    try {
+      message('譜面データを読み取っています…');
+      if (file.size > 5e6) throw Error('HTMLファイルが大きすぎます（上限5MB）');
+      const bytes = await file.arrayBuffer();
+      if (bytes.byteLength > 5e6) throw Error('HTMLファイルが大きすぎます（上限5MB）');
+      const preview = new TextDecoder('utf-8').decode(bytes.slice(0, 10000));
+      const cp = /<meta[^>]+charset\s*=\s*["']?([^\s"';>]+)/i.exec(preview);
+      const encoding = cp ? cp[1].replace(/\/+$/, '') : 'utf-8';
+      let text;
+      try {
+        text = new TextDecoder(encoding).decode(bytes);
+      } catch (_) {
+        text = new TextDecoder('shift_jis').decode(bytes);
+      }
+      if (dirty && !window.confirm('未保存の手動編集があります。新しいHTMLを読み込むと現在の作業を置き換えます。続行しますか？')) return;
+      setSource(E.extractChart(text));
+    } catch (e) {
+      console.error(e);
+      message('HTML読込エラー: ' + e.message, 'error');
+    }
+  }
+  // Validate the optional, user-supplied workspace BEFORE replacing the live
+  // chart: a malformed JSON must not leave the editor half-loaded.
+  function validateWorkspace(data) {
+    const ws = data.workspace;
+    if (ws === undefined || ws === null) return;
+    if (typeof ws !== 'object' || Array.isArray(ws)) throw Error('作業JSONのworkspaceが不正です');
+    for (const field of ['overrides', 'airNotes', 'optionStates', 'exclusions']) {
+      const value = ws[field];
+      if (value === undefined) continue;
+      if (!Array.isArray(value) || value.length > 8) throw Error(`作業JSONの${field}が不正です`);
+      for (const entry of value) {
+        if (!Array.isArray(entry) || entry.length !== 2 || !E.PLAY_OPTIONS.includes(entry[0])
+          || (field !== 'optionStates' && !Array.isArray(entry[1]))) throw Error(`作業JSONの${field}の構造が不正です`);
+        if (field === 'optionStates') {
+          if (!entry[1] || typeof entry[1] !== 'object' || !entry[1].range || !entry[1].options) throw Error('作業JSONの保存条件が不正です');
+          continue;
+        }
+        const items = entry[1], cap = field === 'exclusions' ? 500 : field === 'airNotes' ? 2000 : 4500;
+        if (items.length > cap) throw Error(`作業JSONの${field}が上限を超えました`);
+        for (const item of items) {
+          if (field === 'overrides') {
+            if (!Array.isArray(item) || item.length !== 2 || !Number.isInteger(Number(item[0])) || !item[1] || typeof item[1] !== 'object'
+              || (item[1].atMs !== undefined && (!Number.isFinite(item[1].atMs) || item[1].atMs < 0 || item[1].atMs > 100_000_000)))
+              throw Error('作業JSONの手動編集値が不正です');
+          } else if (field === 'airNotes') {
+            if (!item || !Number.isInteger(item.id) || item.id >= 0 || !Number.isFinite(item.atMs) || !Number.isFinite(item.ms)
+              || item.ms < 0 || item.ms > 100_000_000 || item.atMs < 0 || item.atMs > 100_000_000
+              || ![1, 2].includes(item.side) || !Number.isInteger(item.key) || item.key < 0 || item.key > 7)
+              throw Error('作業JSONの空押しが不正です');
+          } else if (field === 'exclusions') {
+            if (!item || !Number.isSafeInteger(Number(item.id)) || Number(item.id) <= 0
+              || !Number.isFinite(item.startMs) || !Number.isFinite(item.endMs)
+              || item.startMs < 0 || item.endMs > 100_000_000 || item.startMs >= item.endMs)
+              throw Error('作業JSONの解除区間が不正です');
+          }
+        }
+      }
+    }
+  }
+  async function readProject(file) {
+    if (!file) return;
+    try {
+      if (file.size > 8e6) throw Error('保存ファイルが大きすぎます（上限8MB）');
+      const text = await file.text();
+      if (text.length > 8e6) throw Error('保存ファイルが大きすぎます（上限8MB）');
+      const data = JSON.parse(text), loaded = E.unpackProject(data);
+      validateWorkspace(data);
+      if (dirty && !window.confirm('未保存の手動編集があります。作業データを読み込んで置き換えますか？')) return;
+      sourceChart = loaded.sourceChart;
+      chart = loaded.chart;
+      result = loaded.result;
+      selectedId = null;
+      autoBaseline = JSON.parse(JSON.stringify(loaded.result));
+      generated = data.workspace?.generated !== false;
+      activePlayOption = loaded.playOption;
+      optionStates = new Map();
+      manualEdits = new Map();
+      airNotesByOption = new Map();
+      exclusionsByOption = new Map();
+      nextExcludeId = 1;
+      selectedMaskId = null;
+      nextAirId = -1;
+      dirty = false;
+      resetHistory();
+      $('playOption').value = activePlayOption;
+      if (data.workspace?.overrides) {
+        for (const [option, edits] of data.workspace.overrides) {
+          const map = new Map();
+          for (const [id, values] of edits) {
+            if (values && typeof values === 'object') map.set(Number(id), { ...values });
+          }
+          manualEdits.set(option, map);
+        }
+        for (const [option, state] of (data.workspace.optionStates || [])) optionStates.set(option, state);
+      } else {
+        // v0.6 or earlier: edits cannot be distinguished from auto positions.
+        const overrides = currentOverrides();
+        for (const n of result.notes) {
+          if (n.kind !== 'tap') continue;
+          if (Math.abs(n.atMs - n.ms) > 1e-6 || n.skipped) {
+            overrides.set(n.id, { ...(Math.abs(n.atMs - n.ms) > 1e-6 ? { atMs: n.atMs } : {}), ...(n.skipped ? { skipped: true } : {}) });
+          }
+        }
+      }
+      for (const [option, notes] of (data.workspace?.airNotes || [])) {
+        const m = new Map();
+        for (const n of notes) {
+          if (n && n.kind === 'air' && Number.isFinite(n.atMs) && n.id < 0) m.set(n.id, n);
+        }
+        airNotesByOption.set(option, m);
+      }
+      nextAirId = Math.min(-1, Number(data.workspace?.nextAirId) || -1, ...[...airNotesByOption.values()].flatMap(m => [...m.keys()].map(id => id - 1)));
+      for (const [option, intervals] of (data.workspace?.exclusions || [])) {
+        if (typeof option !== 'string' || !Array.isArray(intervals)) continue;
+        exclusionsByOption.set(option, intervals.filter(z => z && Number.isFinite(z.startMs) && Number.isFinite(z.endMs) && z.startMs < z.endMs
+          && Number.isSafeInteger(Number(z.id)) && Number(z.id) > 0).slice(0, 500)
+          .map(z => ({ id: Number(z.id), startMs: z.startMs, endMs: z.endMs })));
+      }
+      nextExcludeId = Math.max(1, Number(data.workspace?.nextExcludeId) || 1, ...[...exclusionsByOption.values()].flatMap(z => z.map(v => v.id + 1)));
+      for (const option of exclusionsByOption.keys()) {
+        const saved = activePlayOption;
+        activePlayOption = option;
+        mergeExclusions();
+        activePlayOption = saved;
+      }
+      $('airWarnMs').value = Math.max(0, Number(data.workspace?.airWarnMs ?? 500));
+      $('maxVisibleBars').value = Math.max(1, Math.min(32, Number(data.workspace?.maxVisibleBars) || 4));
+      $('exportDimOutside').checked = !!data.workspace?.exportDimOutside;
+      $('pngShowDeltas').checked = !!data.workspace?.pngShowDeltas;
+      $('pngTarget').value = ['original', 'result', 'comparison'].includes(data.workspace?.pngTarget) ? data.workspace.pngTarget : 'comparison';
+      updateExportLabel();
+      setRange(result.range);
+      setOptions(result.options);
+      setButtons();
+      rebuildCurrent({ scroll: true });
+      message(`保存データを復元しました: ${chart.meta.title}。手動編集は小節を切り替えても保持されます。`, 'success');
+    } catch (e) {
+      message('保存データ読込エラー: ' + e.message, 'error');
+      console.error(e);
+    }
+  }
+  function save() {
+    if (!chart || !result) return;
+    try {
+      rememberState();
+      const project = E.packProject(sourceChart, autoBaseline, activePlayOption);
+      project.result.range = { ...getRange() };
+      project.workspace = {        
+generated, fullChartGenerated: true, maxVisibleBars: number('maxVisibleBars'),
+        optionStates: [...optionStates.entries()],
+        overrides: [...manualEdits.entries()].map(([opt, items]) => [opt, [...items.entries()]]),
+        airNotes: [...airNotesByOption.entries()].map(([opt, items]) => [opt, [...items.values()]]),
+        nextAirId, airWarnMs: number('airWarnMs'),
+        exclusions: [...exclusionsByOption.entries()], nextExcludeId,
+        exportDimOutside: $('exportDimOutside').checked, pngShowDeltas: $('pngShowDeltas').checked, pngTarget: $('pngTarget').value      
+};
+      const raw = JSON.stringify(project, null, 2);
+      const blob = new Blob([raw], { type: 'application/json;charset=utf-8' }), url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = ((chart.meta.title || 'chart').replace(/[\\/:*?"<>|]/g, '_') || 'chart') + '_anmitsu.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      dirty = false;
+      editNotice();
+      message('作業データをJSONに保存しました。全オプションの手動編集が同梱されています。', 'success');
+    } catch (e) {
+      message('保存に失敗しました: ' + e.message, 'error');
+    }
+  }
+  // Serialize the current inline SVGs and rasterize in a browser canvas: no external assets.
+  async function imageFromSVG(svg, hideSkipped = false) {
+    const clone = svg.cloneNode(true);
+    if (hideSkipped) clone.querySelectorAll('[data-export-hide="true"]').forEach(x => x.remove());
+    if (!$('exportDimOutside').checked) clone.querySelectorAll('.range-dim').forEach(x => x.remove());
+    // 編集画面では空押しを点線・「空」印で識別するが、譜面画像では通常ノーツと同じ見た目にする。
+    for (const air of clone.querySelectorAll('[data-air-note]')) {
+      const rect = air.querySelector('[data-air-rect]');
+      if (rect) {
+        const key = Number(air.getAttribute('data-key'));
+        rect.setAttribute('fill', hueFor(Number.isFinite(key) ? key : 1, 'tap'));
+        rect.setAttribute('stroke', '#18273a');
+        rect.setAttribute('stroke-dasharray', 'none');
+        rect.setAttribute('stroke-width', '1.2');
+      }
+      air.querySelectorAll('[data-air-label]').forEach(x => x.remove());
+    }
+    clone.querySelectorAll('[data-review-focus]').forEach(x => x.remove());
+    // 編集画面の「移動ノーツ＝緑枠」「選択中＝黄色枠」は譜面画像に出さない。
+    // 空押しも上の処理で通常のノーツと同じ輪郭に統一済み。
+    for (const rect of clone.querySelectorAll('[data-moved-note="true"], [data-selected-note="true"]')) {
+      rect.setAttribute('stroke', '#18273a');
+      rect.setAttribute('stroke-width', '1.2');
+    }
+    if (!$('pngShowDeltas').checked) {
+      clone.querySelectorAll('.note-delta,.movement-guide').forEach(x => x.remove());
+    } else {
+      clone.querySelectorAll('.note-delta').forEach(x => x.removeAttribute('display'));
+    }
+    // Guide rail and its editor handles are for editing, not for an exported chart.
+    clone.querySelectorAll('[data-mask-rail]').forEach(x => x.remove());
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+    const xml = new XMLSerializer().serializeToString(clone);
+    const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
+    try {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(Error('SVGを画像に変換できませんでした'));
+        image.src = url;
+      });
+      return image;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  // Batch two or three PNG images into one ZIP so browser multi-download blockers
+  // cannot silently discard individual files. Uncompressed ZIP (PNG is compressed).
+  // 画面のSVGからPNG画像を作成。対象は元譜面/餡蜜譜面/横並び。
+  async function makePNG(mode) {
+    const selections = mode === 'comparison'
+      ? [['originalScroll', '元譜面'], ['resultScroll', '餡蜜譜面']]
+      : mode === 'original' ? [['originalScroll', '元譜面']] : [['resultScroll', '餡蜜譜面']];
+    const svgs = selections.map(([id, label]) => ({ svg: $(id).querySelector('svg'), label }));
+    if (svgs.some(x => !x.svg)) throw Error('譜面がまだ描画されていません');
+    const blockW = Number(svgs[0].svg.getAttribute('width'));
+    const blockH = Number(svgs[0].svg.getAttribute('height'));
+    const margin = 22, gap = 20, headerH = 104, footerH = 30;
+    const width = margin * 2 + blockW * svgs.length + gap * (svgs.length - 1), height = headerH + blockH + footerH;
+    const scale = Math.min(2, Math.sqrt(22000000 / (width * height)));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw Error('Canvasを初期化できませんでした');
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#0b1020';
+    ctx.fillRect(0, 0, width, height);
+    const name = chart.meta.title || '譜面';
+    ctx.fillStyle = '#eff6ff';
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText(name, margin, 31, width - 2 * margin);
+    ctx.fillStyle = '#b9c9e5';
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.fillText(`${activePlayOption} / BPM ${E.bpmLabel(chart)} / 表示×${result.options.bpmMultiplier || 1} / ${result.options.grid || '8'}分餡蜜 / ${result.range.startBar}〜${result.range.endBar}小節`, margin, 52, width - 2 * margin);
+    for (let i = 0; i < svgs.length; i++) {
+      const x = margin + i * (blockW + gap);
+      ctx.font = 'bold 15px system-ui, sans-serif';
+      ctx.fillStyle = i === 0 ? '#b9c9e5' : '#91edcd';
+      ctx.fillText(svgs[i].label, x, 86);
+      ctx.fillStyle = '#101a2f';
+      ctx.fillRect(x, headerH, blockW, blockH);
+      const img = await imageFromSVG(svgs[i].svg, svgs[i].label === '餡蜜譜面');
+      ctx.drawImage(img, x, headerH, blockW, blockH);
+    }
+    ctx.fillStyle = '#8d9bb5';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText('餡蜜工房 v1.0  •  下から上へ時間が進行' + ($('pngShowDeltas').checked ? '  •  移動量はms' : ''), margin, height - 10);
+    return await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(Error('譜面画像の生成に失敗しました')), 'image/png'));
+  }
+  function updateExportLabel() {
+    const mode = $('pngTarget').value;
+    $('exportPNG').textContent = '譜面画像を保存';
+  }
+  // PNGは一度のクリックで一枚だけ保存する（複数DL・ZIP展開は不要）。
+  // デフォルトの横並びなら座学資料にそのまま貼り付けられる。
+  async function exportPNG() {
+    if (!chart || !result || !generated) return;
+    const button = $('exportPNG');
+    button.disabled = true;
+    try {
+      const safe = (chart.meta.title || 'chart').replace(/[\\/:*?"<>|]/g, '_');
+      const name = `${safe}_${activePlayOption.replace(/[\\/, ]/g, '_')}_${result.range.startBar}-${result.range.endBar}`;
+      const mode = $('pngTarget').value || 'comparison';
+      const suffix = { comparison: '横並び', original: '元譜面', result: '餡蜜譜面' }[mode] || '横並び';
+      const blob = await makePNG(mode);
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url;
+      a.download = `${name}_${suffix}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      message(`${suffix}の譜面画像を保存しました。`, 'success');
+    } catch (e) {
+      console.error(e);
+      message('PNG保存エラー: ' + e.message, 'error');
+    } finally {
+      button.disabled = !(chart && generated);
+    }
+  }
+  function el(tag, attrs = {}, parent = null, text = null) {
+    const n = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    if (text !== null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function laneX(side, key) {
+    if (side === 1) return view.pad + (key === 0 ? 0 : view.scratchSlot + (key - 1) * view.step);
+    const rightStart = view.pad + view.scratchSlot + 7 * view.step + view.gutter;
+    return rightStart + (key === 0 ? 7 * view.step : (key - 1) * view.step);
+  }
+  function noteWidth(key) {
+    return key === 0 ? view.scratchWidth : view.keyWidth;
+  }
+  function deltaColor(d, margin) {
+    const ratio = Math.min(1, Math.abs(d) / Math.max(1, margin));
+    // 0=green, 0.5=yellow, 1=red (gradient in HSL space).
+    const hue = ratio <= 0.5 ? 158 - (158 - 50) * ratio / 0.5 : 50 * (1 - ratio) / 0.5;
+    return `hsl(${hue.toFixed(0)},93%,74%)`;
+  }
+  // 拍・BPMを画面上の縦位置へ配置する基準を作る。
+  function buildLayout() {
+    const r = result.range;
+    layout = [];
+    let y = view.top;
+    // This reverses the vertical placement, not the musical order:
+    // later measures are ABOVE earlier measures, and bars touch without gaps.
+    for (let bar = r.endBar; bar >= r.startBar; bar--) {
+      const len = E.beatsInBar(chart, bar), scale = Number(result.options.bpmMultiplier) || 1;
+      const h = Math.max(1, len * 51 * scale);
+      layout.push({ bar, startBeat: E.barStartBeat(chart, bar), len, y, h });
+      y += h;
+    }
+    return y + 18;
+  }
+  function yFromMs(ms) {
+    const beat = E.msToBeat(chart, ms);
+    let slot = layout.find(b => beat >= b.startBeat - 1e-8 && beat < b.startBeat + b.len - 1e-8);
+    if (!slot) {
+      slot = beat < layout[layout.length - 1].startBeat ? layout[layout.length - 1] : layout[0];
+    }
+    return slot.y + slot.h - (beat - slot.startBeat) * slot.h / slot.len;
+  }
+  function msFromY(y) {
+    let row = layout.find(b => y >= b.y && y <= b.y + b.h);
+    if (!row) {
+      row = layout.reduce((best, b) => {
+        const delta = y < b.y ? b.y - y : y > b.y + b.h ? y - (b.y + b.h) : 0;
+        return delta < best.diff ? { b, diff: delta } : best;
+      }, { b: layout[0], diff: Infinity }).b;
+    }
+    const beat = row.startBeat + (row.y + row.h - y) * row.len / row.h;
+    const lo = layout.at(-1).startBeat, hi = layout[0].startBeat + layout[0].len;
+    return E.beatToMs(chart, Math.max(lo, Math.min(hi - 0.00001, beat)));
+  }
+  function formatDelta(d) {
+    const rounded = Math.round(d);
+    return (rounded >= 0 ? '+' : '') + String(rounded === 0 ? 0 : rounded);
+  }
+  function hueFor(key, kind) {
+    if (kind !== 'tap') return '#a784ed';
+    if (key === 0) return '#efb46b';
+    return key % 2 === 0 ? '#5894ea' : '#e9f2ff';
+  }
+  // 小節線・鍵盤レーン・BPM変化のガイドを描画。
+  function drawGrid(svg) {
+    const isPart = E.rangeBounds(chart, result.range);
+    for (const b of layout) {
+      for (let side = 1; side <= 2; side++) {
+        const x = laneX(side, side === 1 ? 0 : 1) - 3;
+        const end = side === 1 ? laneX(1, 7) + view.keyWidth + 3 : laneX(2, 0) + view.scratchWidth + 3;
+        el('rect', { x, y: b.y, width: end - x, height: b.h, fill: side === 1 ? '#121f36' : '#172034' }, svg);
+      }
+      for (let side = 1; side <= 2; side++)for (let k = 0; k <= 7; k++) {
+        const x = laneX(side, k);
+        el('rect', { x, y: b.y, width: noteWidth(k), height: b.h, fill: k === 0 ? '#55391c' : k % 2 === 0 ? '#1c2b49' : '#27354c', 'fill-opacity': k === 0 ? 0.38 : 0.42, stroke: '#32465f', 'stroke-width': .45 }, svg);
+      }
+      const partialStart = (b.bar === result.range.startBar ? result.range.startBeat : 0), partialEnd = (b.bar === result.range.endBar ? result.range.endBeat : b.len);
+      if (partialStart > 0 || partialEnd < b.len) {
+        for (const [lo, hi] of [[0, partialStart], [partialEnd, b.len]]) if (hi > lo) {
+          const y1 = b.y + b.h - hi * b.h / b.len, y2 = b.y + b.h - lo * b.h / b.len;
+          el('rect', { x: 8, y: y1, width: view.width - 16, height: y2 - y1, fill: '#000000', 'fill-opacity': 0.48, 'pointer-events': 'none', class: 'range-dim' }, svg);
+        }
+      }
+      // User-facing x2 stretches the displayed measure; musical quarter notes
+      // remain at their native chart tick locations.
+      const step = 1;
+      for (let beat = 0; beat <= b.len + 1e-7; beat += step) {
+        const yy = b.y + b.h - beat * b.h / b.len;
+        el('line', { x1: 12, x2: view.width - 12, y1: yy, y2: yy, stroke: beat === 0 ? '#8ca2c5' : '#445777', 'stroke-width': beat === 0 ? 1.6 : 0.7, 'pointer-events': 'none' }, svg);
+      }
+      // Show the chosen rhythm grid, not just the eighth-note grid.
+      const gStep = E.gridStep(result.options) / 96;
+      const first = Math.ceil((b.startBeat + 1e-7) / gStep) * gStep;
+      for (let globalBeat = first; globalBeat < b.startBeat + b.len - 1e-7; globalBeat += gStep) {
+        const beat = globalBeat - b.startBeat;
+        if (Math.abs(beat - Math.round(beat)) < 1e-7) continue;
+        const yy = b.y + b.h - beat * b.h / b.len;
+        el('line', { x1: 12, x2: view.width - 12, y1: yy, y2: yy, stroke: '#3e6580', 'stroke-width': .7, 'stroke-dasharray': '3 3', 'pointer-events': 'none' }, svg);
+      }
+      // Bar numbers have their own margin, beyond the right scratch lane.
+      el('text', { x: view.width - 19, y: b.y + b.h - 7, fill: '#b9cbea', 'font-size': 11, 'text-anchor': 'middle', 'font-weight': 700, 'pointer-events': 'none', class: 'bar-number' }, svg, String(b.bar));
+    }
+    // Tempo markers are a separate final grid layer: adjacent bar backgrounds
+    // cannot cover the half of a 2px stroke drawn on the shared boundary.
+    const leftEdge = laneX(1, 7) + view.keyWidth;
+    const rightEdge = laneX(2, 1);
+    const bpmCenter = (leftEdge + rightEdge) / 2;
+    for (const marker of (chart.tempo?.events || [])) {
+      const row = layout.find(b => marker.beat >= b.startBeat - 1e-7 && marker.beat < b.startBeat + b.len + 1e-7);
+      if (!row) continue;
+      const yy = row.y + row.h - (marker.beat - row.startBeat) * row.h / row.len;
+      el('line', { x1: 12, x2: view.width - 12, y1: yy, y2: yy, stroke: '#60e79c', 'stroke-width': 2.4, 'pointer-events': 'none', class: 'tempo-line' }, svg);
+      el('rect', { x: bpmCenter - 23, y: yy - 11, width: 46, height: 17, rx: 3, fill: '#153f33', 'fill-opacity': .96, 'pointer-events': 'none', class: 'tempo-label-bg' }, svg);
+      el('text', { x: bpmCenter, y: yy + 1, fill: '#baffd2', 'font-size': 12, 'font-weight': 'bold', 'text-anchor': 'middle', 'pointer-events': 'none', class: 'tempo-label' }, svg, String(marker.bpm));
+    }
+
+  }
+  function noteTooltip(n, after) {
+    if (n.kind === 'air') return `【空押し練習ノーツ】${n.side}P ${n.key === 0 ? 'SCR' : n.key} / ${n.atMs.toFixed(1)}ms\nAlt＋空白クリック＝追加 / Delete＝削除 / マウスドラッグ＝移動`;
+    const delta = (after ? n.atMs : n.ms) - n.ms;
+    const beat = (n.tick / 96).toFixed(3);
+    const label = n.key === 0 ? 'SCR' : String(n.key);
+    return `${n.side}P ${label} / 小節${n.bar} +${beat}拍\n元時刻 ${n.ms.toFixed(2)}ms\n打鍵時刻 ${(after ? n.atMs : n.ms).toFixed(2)}ms\n移動 ${delta >= -0.005 ? '+' : ''}${Math.abs(delta) < 0.005 ? '0.00' : delta.toFixed(2)}ms\n${after && n.skipped ? '【捨てノーツ】出力する譜面画像からは除外\n' : ''}${after && n.shortCnTap ? '【短CN】元譜面のCNを単打鍵に近似表示\n' : ''}${n.kind === 'tap' ? 'Delete＝捨て指定／Ctrl＋マウスドラッグ＝16分／Alt＋マウスドラッグ＝24分' : 'CN/BSS端点：移動不可'}`;
+  }
+  function drawHolds(svg, after = false) {
+    if (!chart.holdSegments) return;
+    const low = layout.at(-1).startBeat, high = layout[0].startBeat + layout[0].len;
+    for (const h of chart.holdSegments) {
+      if (after && result.options.shortCnAsTap && (E.beatToMs(chart, h.endBeat) - E.beatToMs(chart, h.startBeat)) <= (result.options.shortCnMaxMs || 0) + 1e-8) continue;
+      const a = Math.max(low, h.startBeat), z = Math.min(high, h.endBeat);
+      if (z <= a) continue;
+      const y1 = yFromMs(E.beatToMs(chart, a)), y2 = yFromMs(E.beatToMs(chart, z));
+      const x = laneX(h.side, h.key);
+      el('rect', { x: x + view.keyWidth * .23, y: Math.min(y1, y2), width: view.keyWidth * .54, height: Math.max(2, Math.abs(y1 - y2)), fill: '#a784ed', 'fill-opacity': .45, stroke: '#bca7ff', 'stroke-width': .5, 'pointer-events': 'none' }, svg);
+    }
+  }
+  // 元譜面と餡蜜後の譜面のノーツを描画。
+  function drawNotes(svg, after) {
+    const limits = E.rangeBounds(chart, result.range), visible = chart.notes.filter(n => n.beat >= E.barStartBeat(chart, result.range.startBar) - 1e-7 && n.beat < E.barStartBeat(chart, result.range.endBar) + E.beatsInBar(chart, result.range.endBar) + 1e-7);
+    if (after) visible.push(...result.notes.filter(n => n.kind === 'air' && airInRange(n)));
+    const current = new Map(result.notes.map(n => [n.id, n]));
+    for (const src of visible) {
+      const n = after ? current.get(src.id) : src;
+      if (!n) continue;
+      if (after && n.shortCnHidden) continue;
+      const inRange = E.isInRange(src, limits), isAir = after && n.kind === 'air', active = (n.kind === 'tap' || isAir) && inRange;
+      const x = laneX(n.side, n.key), w = noteWidth(n.key), y = yFromMs(after ? n.atMs : n.ms), dy = (n.atMs - n.ms), opacity = inRange ? 1 : 0.27;
+      if (after && active && !isAir && !n.skipped && Math.abs(dy) > 0.01) {
+        const y0 = yFromMs(n.ms);
+        el('line', { x1: x + w / 2, x2: x + w / 2, y1: y0, y2: y, stroke: '#74c8b8', 'stroke-dasharray': '2 2', 'stroke-width': .8, opacity: .5, 'pointer-events': 'none', class: 'movement-guide' }, svg);
+        el('rect', { x: x + 2, y: y0 - 2, width: w - 4, height: 4, fill: 'none', stroke: '#88caba', 'stroke-dasharray': '2 2', opacity: .55, 'pointer-events': 'none', class: 'movement-guide' }, svg);
+      }
+      const isDiscarded = after && active && !isAir && !!n.skipped;
+      const airWarning = isAir ? airRisk(n) : null;
+      const group = el('g', { 'data-note-id': n.id, ...(isAir ? { 'data-air-note': 'true', 'data-key': n.key } : {}), ...(isDiscarded ? { 'data-export-hide': 'true' } : {}), style: after && active ? 'cursor:ns-resize' : 'cursor:default' }, svg);
+      const selected = selectedId === n.id && after;
+      el('rect', {        
+x, y: y - 5, width: w, height: 10, rx: 1.5,
+        fill: isAir ? '#146557' : isDiscarded ? 'none' : hueFor(n.key, n.kind),
+        stroke: isAir ? (airWarning ? '#ff8088' : '#b9fff0') : isDiscarded ? '#ffb26f' : selected ? '#ffdd7d' : Math.abs(dy) > 1e-6 && after ? '#91edcd' : '#18273a',
+        'stroke-dasharray': isAir ? '2 1' : isDiscarded ? '3 2' : 'none', 'stroke-width': isAir ? 2.2 : isDiscarded ? 2 : selected ? 2.6 : 1.2, ...(isAir ? { 'data-air-rect': 'true' } : {}), ...(after && !isAir && Math.abs(dy) > 1e-6 ? { 'data-moved-note': 'true' } : {}), ...(selected ? { 'data-selected-note': 'true' } : {}), opacity      
+}, group);
+      if (isAir) el('text', { x: x + w / 2, y: y + 3, 'text-anchor': 'middle', 'font-size': 9, 'font-weight': 'bold', fill: '#e5fff5', 'pointer-events': 'none', 'data-air-label': 'true' }, group, '空');
+      if (after && n.shortCnTap) el('text', { x: x + w / 2, y: y + 3, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 'bold', fill: '#30413f', 'pointer-events': 'none' }, group, '短');
+      if (n.kind !== 'tap' && !isAir) el('text', { x: x + w / 2, y: y + 3, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 'bold', fill: '#150d31', 'pointer-events': 'none' }, group, n.kind === 'hold-start' ? 'C' : 'E');
+      if (after && active && !isAir && !n.skipped) {
+        const txt = formatDelta(dy);
+        el('text', { x: x + w / 2, y: y - 7, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: deltaColor(dy, result.options.marginMs), 'pointer-events': 'none', 'paint-order': 'stroke', 'stroke': '#10192b', 'stroke-width': 2.6, class: 'note-delta', display: $('showDeltas').checked ? 'inline' : 'none' }, group, txt);
+      }
+      const risk = after && active && !isAir && !n.skipped ? E.hamburgerRisk(chart, n, n.atMs, result.options.hamburgerWarnMs) : null;
+      if (risk) {
+        const badge = el('g', { 'data-export-hide': 'true', 'pointer-events': 'none' }, group);
+        el('circle', { cx: x + w - 2, cy: y - 5, r: 5, fill: '#ef915c', stroke: '#44251f', 'stroke-width': .7 }, badge);
+        el('text', { x: x + w - 2, y: y - 2.6, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 'bold', fill: '#20151b' }, badge, '!');
+      }
+      el('title', {}, group, noteTooltip(n, after) + (airWarning ? '\n⚠ 空押し注意：' + airRiskDescription(airWarning) : '') + (risk ? '\n⚠ ハンバーガー理論に抵触する可能性：後続ノーツ #' + risk.nextId + 'と判定幅重複' : ''));
+    }
+  }
+  // The result-only vertical rail edits disjoint or overlapping source-time masks.
+  function rangeDisplayBounds() {
+    const low = E.beatToMs(chart, layout.at(-1).startBeat);
+    const upper = E.beatToMs(chart, layout[0].startBeat + layout[0].len);
+    return [low, upper];
+  }
+  function clampMaskTime(ms) {
+    const [a, b] = rangeDisplayBounds();
+    return Math.max(a, Math.min(b, ms));
+  }
+  // 左側の「餡蜜解除」バーと解除区間を描画。
+  function paintRail(svg) {
+    const old = svg.querySelector('[data-mask-rail]');
+    if (old) old.remove();
+    const layer = el('g', { 'data-mask-rail': 'true' }, svg);
+    const top = layout[0].y, bottom = layout.at(-1).y + layout.at(-1).h;
+    el('rect', { x: 5, y: top, width: 35, height: bottom - top, rx: 6, fill: '#1c3145', stroke: '#536c85', 'stroke-width': 1, 'data-mask-track': 'true', style: 'cursor:crosshair' }, layer);
+    el('text', { x: 22, y: top - 12, 'text-anchor': 'middle', 'font-size': 10, fill: '#d5e5fb', 'pointer-events': 'none' }, layer, '解除');
+    const [a, b] = rangeDisplayBounds();
+    for (const z of currentExclusions()) {
+      if (z.endMs <= a || z.startMs >= b) continue;
+      const y1 = yFromMs(Math.max(a, z.startMs)), y2 = yFromMs(Math.min(b, z.endMs));
+      const y = Math.min(y1, y2), h = Math.max(2, Math.abs(y1 - y2));
+      el('rect', {        
+x: 7, y, width: 31, height: h, rx: 3, fill: z.id === selectedMaskId ? '#ffcc76' : '#a2d1b9', 'fill-opacity': .4,
+        stroke: z.id === selectedMaskId ? '#ffe4b2' : '#70dfc3', 'stroke-width': z.id === selectedMaskId ? 2 : 1,
+        'data-mask-index': z.id, style: 'cursor:ns-resize'      
+}, layer);
+      for (const edge of [y, y + h]) el('line', { x1: 8, x2: 37, y1: edge, y2: edge, stroke: '#ffe2ae', 'stroke-width': 3, 'pointer-events': 'none' }, layer);
+    }
+    if (maskDrag) {
+      const z = maskDrag.preview;
+      if (z) {
+        const y1 = yFromMs(z.startMs), y2 = yFromMs(z.endMs);
+        el('rect', { x: 6, y: Math.min(y1, y2), width: 33, height: Math.max(3, Math.abs(y1 - y2)), fill: '#f8d399', 'fill-opacity': .38, stroke: '#fff2c8', 'stroke-width': 1, 'stroke-dasharray': '3 2', 'pointer-events': 'none' }, layer);
+      }
+    }
+    // Show excluded intervals in the result chart background, behind real notes.
+    for (const z of currentExclusions()) if (z.endMs > a && z.startMs < b) {
+      const y1 = yFromMs(Math.max(a, z.startMs)), y2 = yFromMs(Math.min(b, z.endMs));
+      el('rect', { x: 42, y: Math.min(y1, y2), width: view.width - 49, height: Math.abs(y1 - y2), fill: '#f7bf7b', 'fill-opacity': .075, 'pointer-events': 'none' }, layer);
+    }
+    return layer;
+  }
+  function updateMaskEditor() {
+    // Numeric mask editor removed: selecting a rectangle and using Delete is enough.
+  }
+  // 餡蜜解除区間の作成・範囲編集操作の開始。
+  function maskPointerDown(e) {
+    if (e.button !== 0 || !chart || !result || maskDrag || drag) return false;
+    const target = e.target.closest?.('[data-mask-index],[data-mask-track]');
+    if (!target) return false;
+    const id = target.hasAttribute('data-mask-index') ? Number(target.getAttribute('data-mask-index')) : null;
+    if (e.shiftKey && id !== null) {
+      const before = snapshot();
+      exclusionsByOption.set(activePlayOption, currentExclusions().filter(z => z.id !== id));
+      if (selectedMaskId === id) selectedMaskId = null;
+      markDirty();
+      rebuildCurrent({ scroll: false });
+      checkpoint(before);
+      message('解除区間を削除しました。', 'success');
+      e.preventDefault();
+      return true;
+    }
+    selectedId = null;
+    const svg = e.currentTarget, rect = svg.getBoundingClientRect(), y = (e.clientY - rect.top) * svg.viewBox.baseVal.height / rect.height;
+    const t = clampMaskTime(msFromY(y)), z = currentExclusions().find(v => v.id === id);
+    let mode = 'new';
+    if (z) {
+      const p1 = yFromMs(z.startMs), p2 = yFromMs(z.endMs);
+      mode = Math.abs(y - p1) < 9 ? 'start' : Math.abs(y - p2) < 9 ? 'end' : 'move';
+      selectedMaskId = id;
+    } else selectedMaskId = null;
+    svg.setPointerCapture(e.pointerId);
+    maskDrag = { pointer: e.pointerId, svg, mode, startTime: t, origin: z ? { ...z } : null, before: snapshot(), preview: z ? { ...z } : { startMs: t, endMs: t } };
+    paintRail(svg);
+    updateMaskEditor();
+    e.preventDefault();
+    return true;
+  }
+  // マスクをドラッグ中のプレビュー。
+  function maskPointerMove(e) {
+    if (!maskDrag || e.pointerId !== maskDrag.pointer) return false;
+    const rect = maskDrag.svg.getBoundingClientRect(), y = (e.clientY - rect.top) * maskDrag.svg.viewBox.baseVal.height / rect.height;
+    const t = clampMaskTime(msFromY(y)), d = maskDrag;
+    const [a, b] = rangeDisplayBounds();
+    if (d.mode === 'new') d.preview = { startMs: Math.min(d.startTime, t), endMs: Math.max(d.startTime, t) };
+    else if (d.mode === 'start') d.preview = { ...d.origin, startMs: Math.min(t, d.origin.endMs - 1) };
+    else if (d.mode === 'end') d.preview = { ...d.origin, endMs: Math.max(t, d.origin.startMs + 1) };
+    else if (d.mode === 'move') {
+      const shift = t - d.startTime, lower = Math.max(a, d.origin.startMs + shift), upper = Math.min(b, d.origin.endMs + shift), span = d.origin.endMs - d.origin.startMs;
+      let start = Math.max(a, Math.min(b - span, lower));
+      d.preview = { ...d.origin, startMs: start, endMs: start + span };
+    }
+    paintRail(d.svg);
+    e.preventDefault();
+    return true;
+  }
+  // 解除区間を確定し、重なる区間は結合。
+  function maskPointerUp(e) {
+    if (!maskDrag || e.pointerId !== maskDrag.pointer) return false;
+    const d = maskDrag;
+    maskDrag = null;
+    try {
+      d.svg.releasePointerCapture(e.pointerId);
+    } catch (_) { }
+    const p = d.preview;
+    let changed = false;
+    if (d.mode === 'new' && p.endMs - p.startMs >= 5) {
+      const z = { id: nextExcludeId++, startMs: p.startMs, endMs: p.endMs };
+      currentExclusions().push(z);
+      selectedMaskId = z.id;
+      changed = true;
+    } else if (d.mode !== 'new' && p.endMs > p.startMs &&
+      (Math.abs(p.startMs - d.origin.startMs) > 0.1 || Math.abs(p.endMs - d.origin.endMs) > 0.1)) {
+      const z = currentExclusions().find(z => z.id === d.origin.id);
+      if (z) {
+        z.startMs = p.startMs;
+        z.endMs = p.endMs;
+        changed = true;
+      }
+    }
+    if (changed) {
+      const merged = mergeExclusions(selectedMaskId);
+      markDirty();
+      rebuildCurrent({ scroll: false });
+      checkpoint(d.before);
+      message(merged ? `重なった ${merged + 1} 区間を1つに結合しました。Undoで直前の状態に戻せます。` : '元譜面に戻す区間を更新しました。区間内の自動移動は無効化されます。', 'success');
+    }
+    else {
+      paintRail(d.svg);
+      updateMaskEditor();
+    }
+    e.preventDefault();
+    return true;
+  }
+  // 巡回先のハイライトだけを消す。巡回位置(reviewIndex)は保持するので、
+  // 「次 →」を押せば、続きの要確認ノーツに進める。
+  // 描画を作り直さずに装飾だけ除去するため、ノーツ選択やマウスドラッグ操作を妨げない。
+  function clearReviewFocus() {
+    if (!reviewFocusActive) return;
+    reviewFocusActive = false;
+    for (const id of ['originalScroll', 'resultScroll']) {
+      $(id).querySelectorAll('[data-review-focus]').forEach(node => node.remove());
+    }
+  }
+  // 巡回対象を大きな明滅枠で表示（両譜面に表示。PNGでは除外）。
+  function paintReviewFocus(svg, after) {
+    if (!reviewFocusActive) return;
+    const target = reviewList[reviewIndex];
+    if (!target) return;
+    const n = result?.notes?.find(n => n.id === target.id);
+    if (!n) return;
+    const box = svg.querySelector(`[data-note-id="${target.id}"] rect`);
+    if (!box) return;
+    const x = Number(box.getAttribute('x'));
+    const w = Number(box.getAttribute('width'));
+    const y = Number(box.getAttribute('y')) + 5;
+    const focus = el('g', { 'data-review-focus': 'true', 'pointer-events': 'none' }, svg);
+    el('rect', { x: x - 7, y: y - 17, width: w + 14, height: 34, rx: 7,
+      fill: '#ffe27a', 'fill-opacity': .17, stroke: '#ffe36d', 'stroke-width': 3,
+      class: 'review-focus-halo' }, focus);
+    el('circle', { cx: x + w / 2, cy: y, r: 27, fill: 'none', stroke: '#ffe36d',
+      'stroke-width': 2, 'stroke-dasharray': '5 5', opacity: .85 }, focus);
+    const textX = Math.max(43, Math.min(view.width - 70, x + w / 2));
+    el('text', { x: textX, y: y - 32, 'text-anchor': 'middle', 'font-size': 12,
+      'font-weight': 'bold', fill: '#ffe78d', stroke: '#10192b', 'stroke-width': 3,
+      'paint-order': 'stroke' }, focus, after ? '▼ 要確認' : '▼ 元の位置');
+  }
+  function drawChart(scroll, after) {
+    if (after && !generated) {
+      const hint = document.createElement('div');
+      hint.className = 'preview-hint';
+      hint.textContent = 'まだ餡蜜譜面は生成されていません。「餡蜜生成」を押してください。';
+      scroll.replaceChildren(hint);
+      return;
+    }
+    const previous = scroll.scrollTop, height = buildLayout(), svg = el('svg', { width: view.width, height, viewBox: `0 0 ${view.width} ${height}`, 'aria-label': after ? '餡蜜後の譜面' : '元譜面', 'role': 'img' });
+    drawGrid(svg);
+    if (after) paintRail(svg);
+    drawHolds(svg, after);
+    drawNotes(svg, after);
+    paintReviewFocus(svg, after);
+    scroll.replaceChildren(svg);
+    scroll.scrollTop = previous;
+    if (after) {
+      svg.addEventListener('pointerdown', pointerDown);
+      svg.addEventListener('pointermove', pointerMove);
+      svg.addEventListener('pointerup', pointerUp);
+      svg.addEventListener('pointercancel', pointerCancel);
+    }
+  }
+  function delta(n) {
+    return n.atMs - n.ms;
+  }
+  function selectedNotes() {
+    if (!chart || !result) return [];
+    const limits = E.rangeBounds(chart, result.range);
+    return result.notes.filter(n => n.kind === 'tap' && E.isInRange(n, limits));
+  }
+  function stats() {
+    if (!generated) {
+      const meta = chart.meta;
+      $('stats').innerHTML = '<table class="summary-table"><tbody>' + [
+        ['曲名', meta.title || '-'], ['オプション', activePlayOption], ['BPM', E.bpmLabel(chart)],
+        ['総ノーツ数', String(meta.notesAdvertised)]
+      ].map(([k, v]) => `<tr><td>${escapeHTML(k)}</td><td>${escapeHTML(v)}</td></tr>`).join('') + '</tbody></table>';
+      $('statsDetail').textContent = '';
+      updateReview({ reset: true });
+      $('warnings').textContent = chart.warnings?.join('\n') || '生成前です。';
+      $('warningSummary').textContent = '詳しい結果・注意点を確認';
+      $('warningSummary').classList.remove('has-warning');
+      return;
+    }
+    const all = selectedNotes(), ns = all.filter(n => !n.skipped), discarded = all.length - ns.length, moved = ns.filter(n => Math.abs(delta(n)) > .01), margin = number('margin');
+    const over = ns.filter(n => Math.abs(delta(n)) > margin + 0.001), avg = ns.length ? ns.reduce((a, n) => a + Math.abs(delta(n)), 0) / ns.length : 0;
+    const strikes = E.countStrikes(ns.map(n => ({ ...n, ms: n.atMs })));
+    const at = chart.meta, hard = E.countHardPatterns(result.notes.filter(n => n.kind !== 'hold-end' && E.isInRange(n, E.rangeBounds(chart, result.range))), true), originalStrikes = E.countStrikes(ns.map(n => ({ ...n, ms: n.ms }))), originalGrid = ns.filter(n => E.gridAligned(chart, n.beat, n.bar, 1e-6, result.options)).length, marginBadge = `<span class="pill">最大ずれ <strong>${Math.max(0, ...ns.map(n => Math.abs(delta(n)))).toFixed(1)} ms</strong></span>`;
+    const displayRows = [['曲名', at.title || '-'], ['オプション', activePlayOption], ['BPM', E.bpmLabel(chart)], ['総ノーツ数', String(at.notesAdvertised)]];
+    $('stats').innerHTML = '<table class="summary-table"><tbody>' + displayRows.map(([k, v]) => `<tr><td>${escapeHTML(k)}</td><td>${escapeHTML(v)}</td></tr>`).join('') + '</tbody></table>';
+    $('statsDetail').textContent = '';
+    const air = [...currentAirNotes().values()].filter(airInRange), unsafe = air.filter(n => airRisk(n));
+
+    const warns = [...chart.warnings];
+    const risks = ns.map(n => ({ n, risk: E.hamburgerRisk(chart, n, n.atMs, result.options.hamburgerWarnMs) })).filter(x => x.risk);
+    if (unsafe.length) warns.unshift(`空押し注意：元譜面の同レーンの実ノーツ（捨て指定を含む）と±${number('airWarnMs')}ms以内、またはCN/BSS保持区間にある空押しが ${unsafe.length} 個あります。赤枠の空押しをご確認ください。`);
+    if (risks.length) warns.unshift(`ハンバーガー理論に抵触している可能性があります：${risks.length}ノーツ（${risks.slice(0, 5).map(x => '#' + x.n.id + ' → #' + x.risk.nextId).join('、')}${risks.length > 5 ? ' ほか' : ''}）。同一レーンの後続ノーツとの残り時間が警告距離以下になっています。`);
+    if (at.notesAdvertised && chart.statistics.decoded !== at.notesAdvertised) warns.unshift(`ノーツ数の照合: ページ記載数${at.notesAdvertised} / 復元数${chart.statistics.decoded}。譜面解読の完全性を確認してください。`);
+    if (result.safetyWarning) warns.unshift(result.safetyWarning);
+    if (result.hamburgerRollback?.count) warns.unshift(`ハンバーガー理論の最終確認：${result.hamburgerRollback.count}ノーツを元の時刻へ戻しました（上寄せ・後続ノーツへの接近を検出）。`);
+    if (result.scratchReport?.unresolved) warns.unshift(`無理皿を ${result.scratchReport.unresolved} 件、自動では解消できませんでした。GOOD幅・前後のノーツ間隔・手動調整をご確認ください。`);
+    if (result.scratchReport?.smoothed || result.scratchReport?.decompressed || result.scratchReport?.extendedAdjacent || result.scratchReport?.adjacentSplit) warns.unshift(`皿の前後タイミング補正：均等化 ${result.scratchReport.smoothed || 0} 回、詰まった同一鍵盤を修復 ${result.scratchReport.decompressed || 0} 回、隣接皿へまとめ直し ${result.scratchReport.extendedAdjacent || 0} 回、隣接皿の分離 ${result.scratchReport.adjacentSplit || 0} 回。`);
+    if (result.scratchReport?.moved) warns.unshift(`無理皿補正：${result.scratchReport.moved} 件（早皿 ${result.scratchReport.early || 0} / 遅皿 ${result.scratchReport.late || 0}）。皿と鍵盤の双方を調整した研究用の候補です。`);
+    if (result.diagnostics) {
+      const d = result.diagnostics;
+      const skipped = d.tooFar + d.collision + d.chord + d.hold + d.outsideRange + d.pattern;
+      if (skipped) warns.push(`${result.options.grid || '8'}分格子への移動見送り: ${skipped}ノーツ（許容ずれ ${d.tooFar}、同レーン衝突 ${d.collision}、同時押し制約 ${d.chord}、CN/BSS拘束 ${d.hold}、範囲外 ${d.outsideRange}、未移動 ${d.pattern || 0}）。元の位置を保持しました。`);
+    }
+    if (over.length) warns.push(`手動調整により許容ずれ ±${margin} ms を超えるノーツが ${over.length} 個あります。`);
+    $('warnings').textContent = warns.join('\n') || '警告はありません。';
+    const important = risks.length + unsafe.length + over.length + (result.scratchReport?.unresolved || 0) + (at.notesAdvertised && chart.statistics.decoded !== at.notesAdvertised ? 1 : 0);
+    $('warningSummary').textContent = important ? `⚠ 確認したい配置があります（${important}件） — 詳細を開く` : '詳しい結果・注意点を確認';
+    $('warningSummary').classList.toggle('has-warning', !!important);
+    updateReview();
+  }
+  let reviewList = [], reviewIndex = -1, reviewFocusActive = false;
+  // ハンバーガー理論警告・上寄せなど、巡回対象ノーツを収集。
+  function reviewCandidates() {
+    if (!generated || !autoBaseline) return [];
+    const map = new Map(autoBaseline.notes.map(n => [n.id, { ...n }]));
+    for (const [id, v] of currentOverrides()) {
+      const n = map.get(id);
+      if (n) {
+        if (Number.isFinite(v.atMs)) n.atMs = v.atMs;
+        if (typeof v.skipped === 'boolean') n.skipped = v.skipped;
+      }
+    }
+    for (const n of map.values()) if (noteExcluded(n)) {
+      n.atMs = n.ms;
+      n.skipped = false;
+    }
+    const candidates = [];
+    const margin = result?.options?.marginMs ?? 116;
+    for (const n of map.values()) {
+      if (n.kind !== 'tap' || n.skipped) continue;
+      const d = n.atMs - n.ms;
+      const risk = E.hamburgerRisk(chart, n, n.atMs, result.options.hamburgerWarnMs);
+      const reasons = [];
+      if (risk) reasons.push('ハンバーガー理論への抵触のおそれ');
+      if (Math.abs(d) > margin + .001) reasons.push('許容ずれ超過');
+      if (d > 1) reasons.push('上寄せ');
+      // 「普通の16分→8分下寄せ」は移動量が大きくても巡回対象にしない。
+      // 判定は各ノーツ時点のBPM・8分/6分格子・表示倍率で変動。
+      // 格子の半分（8分設定なら16分、6分設定なら12分）を通常のずれ量として扱う。
+      const bpm = E.bpmAtBeat(chart, n.beat);
+      const ordinaryShiftMs = 60000 / bpm * E.gridStep(result.options) / (96 * 2);
+      // 通常の下寄せから3%を超えて大きく動いたノーツを抽出。
+      // 固定8msの下限を付けると高速曲で3%が実質無効になるため設けない。
+      const largeThresholdMs = ordinaryShiftMs * 1.03;
+      const nearGoodEdge = margin > 0 && Math.abs(d) >= Math.max(0, margin - 8) && Math.abs(d) > 1;
+      if (Math.abs(d) > largeThresholdMs + .001 || nearGoodEdge) reasons.push('移動量が大きい');
+      if (reasons.length) candidates.push({ id: n.id, bar: n.bar, side: n.side, key: n.key, delta: d, reasons });
+    }
+    for (const n of currentAirNotes().values()) if (!excludedTime(n.ms) && airRisk(n)) candidates.push({ id: n.id, bar: n.bar, side: n.side, key: n.key, delta: 0, reasons: ['空押し警告'] });
+    return candidates.sort((a, b) => a.bar - b.bar || a.id - b.id).slice(0, 2000);
+  }
+  function updateReview({ reset = false } = {}) {
+    if (!$('reviewType')) return;
+    if (reset) {
+      reviewIndex = -1;
+      clearReviewFocus();
+    }
+    const all = reviewCandidates(), type = $('reviewType').value;
+    const names = { hamburger: 'ハンバーガー理論への抵触のおそれ', over: '許容ずれ超過', up: '上寄せ', large: '移動量が大きい', air: '空押し警告' };
+    reviewList = type === 'all' ? all : all.filter(n => n.reasons.includes(names[type]));
+    if (reviewIndex >= reviewList.length) reviewIndex = reviewList.length - 1;
+    $('reviewCount').textContent = `${reviewList.length}件`;
+    $('reviewPrev').disabled = !reviewList.length;
+    $('reviewNext').disabled = !reviewList.length;
+    const n = reviewList[reviewIndex];
+    $('reviewItem').textContent = n ? `${reviewIndex + 1} / ${reviewList.length}：${n.bar}小節 ${n.side}P ${n.key === 0 ? 'S' : n.key}、ずれ ${n.delta >= 0 ? '+' : ''}${n.delta.toFixed(1)}ms。${n.reasons.join('・')}` :
+      reviewList.length ? '「次 →」で対象ノーツへ移動できます。大きな移動は通常の下寄せ量＋3%超過、またはGOOD許容幅の端から8ms以内で抽出します。' : '該当ノーツはありません。';
+  }
+  // 危険・要確認ノーツへジャンプし、小節をまたぐと表示範囲も移動。
+  function stepReview(step) {
+    if (!reviewList.length) return;
+    reviewIndex = (reviewIndex + step + reviewList.length) % reviewList.length;
+    reviewFocusActive = true;
+    const target = reviewList[reviewIndex];
+    const start = number('startBar'), end = number('endBar');
+    if (target.bar < start || target.bar > end) {
+      const width = end - start + 1;
+      const next = Math.min(Math.max(0, target.bar - Math.floor(width / 2)), Math.max(0, chart.meta.measure - width + 1));
+      setRange({ startBar: next, endBar: next + width - 1 });
+      rebuildCurrent({ scroll: false });
+    }
+    selectedMaskId = null;
+    selectedId = target.id;
+    updateInspector();
+    drawChart($('originalScroll'), false);
+    drawChart($('resultScroll'), true);
+    const node = $('resultScroll').querySelector(`[data-note-id="${target.id}"]`);
+    if (node) {
+      const box = node.getBoundingClientRect(), container = $('resultScroll');
+      container.scrollTop += box.top - container.getBoundingClientRect().top - container.clientHeight / 2;
+    }
+    updateReview();
+  }
+  function escapeHTML(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function updateInspector() {
+    if (!generated) {
+      for (const id of ['deltaInput', 'applyDelta', 'resetNote', 'toggleSkip']) $(id).disabled = true;
+      $('selectedInfo').textContent = '自動生成後に右側の譜面からノーツを選択してください。';
+      return;
+    }
+    const note = result?.notes?.find(n => n.id === selectedId && (n.kind === 'tap' || n.kind === 'air'));
+    const isAir = note?.kind === 'air';
+    const active = !!note && !isAir;
+    for (const id of ['deltaInput', 'applyDelta', 'resetNote']) $(id).disabled = !active;
+    $('toggleSkip').disabled = !note;
+    if (isAir) {
+      $('selectedInfo').replaceChildren();
+      const p = document.createElement('p'), strong = document.createElement('strong');
+      strong.textContent = `空押し練習ノーツ / ${note.side}P ${note.key === 0 ? 'SCR' : note.key} / ${note.atMs.toFixed(1)}ms`;
+      p.appendChild(strong);
+      $('selectedInfo').appendChild(p);
+      const risk = airRisk(note), t = document.createElement('p');
+      t.textContent = risk ? `⚠ 注意：${airRiskDescription(risk)}。空押しを移動するか削除してください。` : '同じレーンの元譜面のノーツは警告距離内にありません（判定仕様を保証するものではありません）。';
+      t.style.color = risk ? '#ff9b97' : '#a4e6c9';
+      $('selectedInfo').appendChild(t);
+      $('toggleSkip').textContent = 'この空押しを削除';
+      return;
+    }
+    if (!active) {
+      $('selectedInfo').textContent = '右側の譜面でノーツをクリックしてください。';
+      $('toggleSkip').textContent = '捨てノーツにする';
+      return;
+    }
+    const d = delta(note);
+    $('deltaInput').value = Number(d.toFixed(2));
+    $('selectedInfo').replaceChildren();
+    const p = document.createElement('p');
+    const strong = document.createElement('strong');
+    strong.textContent = `#${note.id} / ${note.side}P ${note.key === 0 ? 'SCR' : note.key} / 小節${note.bar}`;
+    p.appendChild(strong);
+    const p2 = document.createElement('p');
+    p2.textContent = `元時刻 ${note.ms.toFixed(2)} ms / 生成後 ${note.atMs.toFixed(2)} ms`;
+    const p3 = document.createElement('p');
+    p3.textContent = `ずれ ${(d >= 0 ? '+' : '') + d.toFixed(2)} ms（${d < 0 ? '早押し' : d > 0 ? '遅押し' : '変更なし'}）`;
+    $('selectedInfo').append(p, p2, p3);
+    if (note.skipped) {
+      const t = document.createElement('p');
+      t.style.color = '#ffbd8a';
+      t.textContent = '捨てノーツ：生成対象から除外、譜面画像には非表示';
+      $('selectedInfo').append(t);
+    }
+    $('toggleSkip').disabled = !active;
+    $('toggleSkip').textContent = note.skipped ? '捨てを解除' : '捨てノーツにする';
+    const hamburger = note.skipped ? null : E.hamburgerRisk(chart, note, note.atMs, result.options.hamburgerWarnMs);
+    if (hamburger) {
+      const w = document.createElement('p');
+      w.style.color = '#ffb78a';
+      w.style.fontWeight = '700';
+      w.textContent = `⚠ ハンバーガー理論に抵触している可能性があります（同レーン後続 #${hamburger.nextId} との間隔 ${hamburger.separationMs.toFixed(1)}ms）。自動生成時の制約と手動警告は、それぞれ別の閾値で判定します。`;
+      $('selectedInfo').appendChild(w);
+    }
+    if (Math.abs(d) > number('margin')) {
+      const w = document.createElement('p');
+      w.style.color = '#ffb4ac';
+      w.textContent = '許容ずれを超えています。';
+      $('selectedInfo').appendChild(w);
+    }
+  }
+  function pickNote(id) {
+    selectedId = id;
+    updateInspector();
+    drawChart($('resultScroll'), true);
+  }
+  function deleteAir(id) {
+    const before = snapshot();
+    const a = currentAirNotes();
+    if (!a.delete(id)) return;
+    result.notes = result.notes.filter(n => n.id !== id);
+    if (selectedId === id) selectedId = null;
+    markDirty();
+    render();
+    checkpoint(before);
+    message('空押しノーツを削除しました。', 'success');
+  }
+  function addAirAtPointer(e, svg) {
+    const before = snapshot();
+    const r = svg.getBoundingClientRect();
+    const x = (e.clientX - r.left) * svg.viewBox.baseVal.width / r.width;
+    const y = (e.clientY - r.top) * svg.viewBox.baseVal.height / r.height;
+    let loc = null;
+    for (let side = 1; side <= 2; side++)for (let key = 0; key <= 7; key++) {
+      const left = laneX(side, key), width = noteWidth(key);
+      if (x >= left && x <= left + width) loc = { side, key };
+    }
+    if (!loc) return;
+    const ms = msFromY(y), beat = E.msToBeat(chart, ms);
+    const limits = E.rangeBounds(chart, result.range);
+    if (beat < limits.start - 1e-6 || beat >= limits.end + 1e-6) {
+      message('対象範囲の内側をクリックしてください。', 'warning');
+      return;
+    }
+    if (result.notes.some(n => n.kind === 'air' && n.side === loc.side && n.key === loc.key && Math.abs(n.atMs - ms) < 1)) {
+      message('同じ位置には既に空押しがあります。', 'warning');
+      return;
+    }
+    const n = { id: nextAirId--, kind: 'air', side: loc.side, key: loc.key, ms, atMs: ms, beat, bar: 0, tick: 0 };
+    relocateAir(n, ms);
+    currentAirNotes().set(n.id, { ...n });
+    result.notes.push(n);
+    selectedId = n.id;
+    markDirty();
+    render();
+    checkpoint(before);
+    const risk = airRisk(n);
+    message(risk ? `⚠ 空押しを追加しましたが、${airRiskDescription(risk)}。実機での巻き込みに注意してください。` : '空押しノーツを追加しました。選択してDeleteキーで削除できます。', risk ? 'warning' : 'success');
+  }
+  function toggleSkipped(id) {
+    const before = snapshot();
+    const n = result?.notes?.find(n => n.id === id);
+    if (!n || n.kind !== 'tap' || !E.isInRange(n, E.rangeBounds(chart, result.range))) return;
+    n.skipped = !n.skipped;
+    currentOverrides().set(n.id, { ...currentOverrides().get(n.id), skipped: n.skipped });
+    markDirty();
+    // Skipping a note does not erase the remaining hand edits. On the next Generate,
+    // skipped IDs are supplied to the optimizer to keep them out of chord/transition costs.
+    selectedId = id;
+    render();
+    checkpoint(before);
+    message(n.skipped ? '捨てノーツに設定しました。次に自動生成すると、このノーツは制約計算からも除外されます。' : '捨てノーツを解除しました。', 'success');
+  }
+  function changeNote(id, ms, refresh = true) {
+    const before = snapshot();
+    const n = result.notes.find(n => n.id === id);
+    if (!n || n.kind !== 'tap') return;
+    if (noteExcluded(n)) {
+      message('このノーツは「元譜面に戻す」区間内です。まず区間を解除してください。', 'warning');
+      return;
+    }
+    n.atMs = ms;
+    currentOverrides().set(n.id, { ...currentOverrides().get(n.id), atMs: ms });
+    markDirty();
+    if (refresh) render();
+    checkpoint(before);
+  }
+  function magneticTime(t, dragged, y, subdivision, allowNeighbor = false) {
+    // Ctrl -> 16th notes (24 native ticks), Alt -> 24th notes (16 ticks).
+    // Note-to-note magnetism applies only to candidates within the configured
+    // visual radius; the rhythmic grid itself is always an exact snap.
+    const step = 96 / subdivision;
+    const beat = E.msToBeat(chart, t);
+    const tick = Math.round(beat * 96 / step) * step;
+    const gridTime = E.beatToMs(chart, tick / 96);
+    if (!allowNeighbor) return gridTime;
+    const radius = Math.min(40, Math.max(2, number('magnetPx') || 12));
+    let best = null;
+    for (const n of result.notes) {
+      if (n.id === dragged.id || n.skipped || n.kind === 'short-hold-end' || (n.side === dragged.side && n.key === dragged.key)) continue;
+      if (!layout.some(l => E.msToBeat(chart, n.atMs) >= l.startBeat - 1e-7 && E.msToBeat(chart, n.atMs) <= l.startBeat + l.len + 1e-7)) continue;
+      const d = Math.abs(yFromMs(n.atMs) - y);
+      if (d <= radius && (!best || d < best.d)) best = { time: n.atMs, d };
+    }
+    // Prefer a close note if it is nearer to the pointer than the grid tick.
+    const gridD = Math.abs(yFromMs(gridTime) - y);
+    return best && best.d < gridD ? best.time : gridTime;
+  }
+  // ノーツへのマウスドラッグ操作開始。Alt+空白は空押し追加。
+  function pointerDown(e) {
+    if (drag || maskDrag) return;
+    // After a chart gesture, Ctrl+Z should affect chart edits rather than
+    // undoing the last typed measure number in a still-focused input.
+    if (document.activeElement?.matches?.('input,textarea,select')) document.activeElement.blur();
+    if (maskPointerDown(e)) return;
+    if (e.button !== 0) return;
+    const target = e.target.closest?.('[data-note-id]');
+    if (e.altKey && !target) {
+      addAirAtPointer(e, e.currentTarget);
+      e.preventDefault();
+      return;
+    }
+    if (!target) return;
+    const id = Number(target.dataset.noteId), n = result.notes.find(n => n.id === id);
+    if (!n || !['tap', 'air'].includes(n.kind) || !E.isInRange(n, E.rangeBounds(chart, result.range))) return;
+    // Deletion/skipping is handled by the Delete key, not modifier-click.
+    if (noteExcluded(n)) {
+      message('このノーツは元譜面に戻す区間内です。区間を解除してから移動してください。', 'warning');
+      return;
+    }
+    selectedId = id;
+    selectedMaskId = null;
+    if (e.pointerType === 'touch') {
+      updateInspector();
+      return;
+    }
+    const svg = e.currentTarget;
+    svg.setPointerCapture(e.pointerId);
+    drag = { id, pointer: e.pointerId, initialY: e.clientY, changed: false, svg, old: n.atMs, visualGroup: target, before: snapshot() };
+    updateInspector();
+    e.preventDefault();
+  }
+  // マウスドラッグ途中のノーツ時刻をプレビュー更新。
+  function pointerMove(e) {
+    if (maskPointerMove(e)) return;
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const r = drag.svg.getBoundingClientRect();
+    let y = (e.clientY - r.top) * drag.svg.viewBox.baseVal.height / r.height;
+    // width and height attributes suffice even without an explicit viewBox.
+    if (!Number.isFinite(y)) y = (e.clientY - r.top);
+    let time = msFromY(y), snap = number('snapMs');
+    const n = result.notes.find(n => n.id === drag.id);
+    if (!n) return;
+    if (e.ctrlKey || e.metaKey) time = magneticTime(time, n, y, 4, e.shiftKey);
+    else if (e.altKey) time = magneticTime(time, n, y, 6, e.shiftKey);
+    else if (snap > 0) time = Math.round(time / snap) * snap;
+    n.atMs = time;
+    drag.changed = true;
+    const target = drag.visualGroup;
+    if (target) {
+      const newY = yFromMs(n.atMs), rect = target.querySelector('rect');
+      if (rect) rect.setAttribute('y', newY - 5);
+      const label = n.kind === 'air' ? target.querySelector('text') : target.querySelector('text.note-delta');
+      if (label) {
+        label.setAttribute('y', newY + (n.kind === 'air' ? 3 : -7));
+        if (n.kind !== 'air') {
+          label.textContent = formatDelta(delta(n));
+          label.setAttribute('fill', deltaColor(delta(n), result.options.marginMs));
+        }
+      }
+    }
+    updateInspector();
+    e.preventDefault();
+  }
+  function pointerCancel(e) {
+    if (maskDrag && maskDrag.pointer === e.pointerId) {
+      const d = maskDrag;
+      maskDrag = null;
+      try {
+        d.svg.releasePointerCapture(e.pointerId);
+      } catch (_) { }
+      if (chart && result) {
+        paintRail(d.svg);
+        updateMaskEditor();
+      }
+      return;
+    }
+    if (drag && drag.pointer === e.pointerId) {
+      const d = drag;
+      drag = null;
+      const n = result?.notes?.find(n => n.id === d.id);
+      if (n) n.atMs = d.old;
+      if (chart && result) render();
+    }
+  }
+  // マウスドラッグ編集を確定。
+  function pointerUp(e) {
+    if (maskPointerUp(e)) return;
+    if (!drag || e.pointerId !== drag.pointer) return;
+    try {
+      drag.svg.releasePointerCapture(e.pointerId);
+    } catch (_) { }
+    const changed = drag.changed, id = drag.id, old = drag.old, before = drag.before;
+    drag = null;
+    if (changed) {
+      const n = result.notes.find(n => n.id === id);
+      if (Math.abs(n.atMs - old) > 1e-6) {
+        if (n.kind === 'air') {
+          relocateAir(n, n.atMs);
+          currentAirNotes().set(id, { ...n });
+        }
+        else currentOverrides().set(id, { ...currentOverrides().get(id), atMs: n.atMs });
+        markDirty();
+      }
+    }
+    if (changed) {
+      render();
+      checkpoint(before);
+      const n = result.notes.find(n => n.id === id);
+      const airWarning = n.kind === 'air' ? airRisk(n) : null;
+      const risk = n.kind === 'air' || n.skipped ? null : E.hamburgerRisk(chart, n, n.atMs, result.options.hamburgerWarnMs);
+      message(airWarning ? `⚠ この空押しは${airRiskDescription(airWarning)}。実機での巻き込みに注意してください。` : risk ? `⚠ ハンバーガー理論に抵触している可能性があります：後続ノーツ #${risk.nextId} と判定幅が重なります。` : 'ノーツを移動しました。', airWarning || risk ? 'warning' : 'success');
+    }
+    else pickNote(id);
+  }
+  function render() {
+    if (!chart || !result) return;
+    const a = $('originalScroll'), b = $('resultScroll');
+    const top = a.scrollTop, top2 = b.scrollTop;
+    buildLayout();
+    drawChart(a, false);
+    drawChart(b, true);
+    a.scrollTop = top;
+    b.scrollTop = top2;
+    stats();
+    updateInspector();
+    updateMaskEditor();
+    $('skipLegend').hidden = ![...currentOverrides().values()].some(v => v.skipped === true);
+    $('airLegend').hidden = currentAirNotes().size === 0;
+    $('legend').hidden = $('skipLegend').hidden && $('airLegend').hidden;
+  }
+  function scrollSync(from, to) {
+    if (guardScroll) return;
+    guardScroll = true;
+    to.scrollTop = from.scrollTop;
+    guardScroll = false;
+  }
+  // HTML上の各種ボタン・入力欄・ショートカットを登録。
+  // 項目のidを変更するときはこの関数も確認。
+  function bind() {
+    $('undo').addEventListener('click', undo);
+    $('redo').addEventListener('click', redo);
+    document.addEventListener('keydown', e => {
+      const tag = e.target?.tagName?.toLowerCase();
+      if (['input', 'textarea', 'select'].includes(tag) || e.target?.isContentEditable) return;
+      if (e.key === 'Delete' && !e.ctrlKey && !e.altKey && !e.metaKey && generated) {
+        if (selectedMaskId !== null) {
+          const before = snapshot();
+          exclusionsByOption.set(activePlayOption, currentExclusions().filter(z => z.id !== selectedMaskId));
+          selectedMaskId = null;
+          markDirty();
+          rebuildCurrent({ scroll: false });
+          checkpoint(before);
+          message('解除区間を削除しました。', 'success');
+          e.preventDefault();
+          return;
+        }
+        if (selectedId !== null) {
+          const n = result?.notes?.find(n => n.id === selectedId);
+          if (n?.kind === 'air') deleteAir(selectedId);
+          else if (n?.kind === 'tap') toggleSkipped(selectedId);
+          e.preventDefault();
+          return;
+        }
+      }
+      if (!((e.ctrlKey || e.metaKey) && !e.altKey)) return;
+      if (e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo(); else undo();
+      }
+      else if (e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      }
+    });
+    $('songSelect').addEventListener('change', () => selectSong($('songSelect').value));
+    $('reviewType').addEventListener('change', () => {
+      updateReview({ reset: true });
+      // 前の巡回対象の強調表示を残さない。
+      if (chart && result && generated) {
+        drawChart($('originalScroll'), false);
+        drawChart($('resultScroll'), true);
+      }
+    });
+    $('pngTarget').addEventListener('change', updateExportLabel);
+    $('reviewPrev').addEventListener('click', () => stepReview(-1));
+    $('reviewNext').addEventListener('click', () => stepReview(1));
+    $('prevBars').addEventListener('click', () => moveBars(-1));
+    $('nextBars').addEventListener('click', () => moveBars(1));
+    $('exportPNG').addEventListener('click', exportPNG);
+    $('playOption').addEventListener('change', switchPlayOption);
+    $('generate').addEventListener('click', generate);
+    $('reset').addEventListener('click', () => {
+      if (!chart || !result) return;
+      const before = snapshot();
+      const limits = E.rangeBounds(chart, result.range), overrides = currentOverrides();
+      const edited = [...overrides].filter(([id, v]) => Number.isFinite(v.atMs) && chart.notes.some(n => n.id === id && E.isInRange(n, limits)));
+      if (edited.length && !window.confirm(`この範囲には手動編集が ${edited.length} 件あります。元譜面の時刻に戻しますか？（捨てノーツと他の小節は維持します）`)) return;
+      for (const n of result.notes) {
+        if (n.kind !== 'tap' || !E.isInRange(n, limits)) continue;
+        n.atMs = n.ms;
+        const v = { ...overrides.get(n.id), atMs: n.ms };
+        overrides.set(n.id, v);
+      }
+      selectedId = null;
+      markDirty();
+      render();
+      checkpoint(before);
+      message('表示範囲の打鍵時刻を元譜面に戻しました。範囲を切り替えても維持されます。', 'success');
+    });
+    for (const id of ['startBar', 'endBar', 'maxVisibleBars']) {
+      $(id).addEventListener('input', () => updateRangeFrom(id));
+    }
+    for (const id of ['margin', 'gridMode', 'bpmMultiplier', 'hamburgerFraction', 'hamburgerWarnMs',
+      'shortCnAsTap', 'shortCnMaxMs', 'autoScratch', 'scratchStrategy', 'adjacentScratch']) {
+      $(id).addEventListener('change', () => {
+        if (id === 'shortCnAsTap') updateShortCnControl();
+        if (id === 'gridMode') updateGenerateLabel();
+        if (!chart) return;
+        generated = false;
+        autoBaseline = null;
+        rebuildCurrent({ scroll: false });
+        message('生成条件を変更しました。右側は未生成に戻しました。「餡蜜生成」で新しい条件を確定できます。');
+      });
+    }
+    // Auxiliary editing settings never invalidate the generated chart.
+    window.addEventListener('beforeunload', e => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+    $('applyDelta').addEventListener('click', () => {
+      if (selectedId == null) return;
+      const note = result.notes.find(n => n.id === selectedId);
+      if (!note) return;
+      changeNote(selectedId, note.ms + number('deltaInput'));
+      const risk = note.skipped ? null : E.hamburgerRisk(chart, note, note.atMs, result.options.hamburgerWarnMs);
+      message(risk ? `⚠ ハンバーガー理論に抵触している可能性があります：後続ノーツ #${risk.nextId} と判定幅が重なります。` : '指定したずれ量を適用しました。', risk ? 'warning' : 'success');
+    });
+    $('resetNote').addEventListener('click', () => {
+      if (selectedId == null) return;
+      const note = result.notes.find(n => n.id === selectedId);
+      if (!note) return;
+      changeNote(selectedId, note.ms);
+    });
+    $('toggleSkip').addEventListener('click', () => {
+      if (selectedId != null) {
+        const n = result.notes.find(n => n.id === selectedId);
+        if (n?.kind === 'air') deleteAir(selectedId); else toggleSkipped(selectedId);
+      }
+    });
+    $('deltaInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') $('applyDelta').click();
+    });
+    $('showDeltas').addEventListener('change', () => {
+      if (result) drawChart($('resultScroll'), true);
+    });
+    $('airWarnMs').addEventListener('input', () => {
+      if (result) render();
+    });
+    for (const id of ['originalScroll', 'resultScroll']) {
+      // SVG内のノーツ・空白・スクロールバーのどこを押しても解除。
+      $(id).addEventListener('pointerdown', clearReviewFocus);
+      // トラックパッドやマウスホイールによる手動スクロールでも解除。
+      // scrollイベントでは解除しない（巡回時の自動スクロールを妨げるため）。
+      $(id).addEventListener('wheel', clearReviewFocus, { passive: true });
+    }
+    $('originalScroll').addEventListener('scroll', () => scrollSync($('originalScroll'), $('resultScroll')));
+    $('resultScroll').addEventListener('scroll', () => scrollSync($('resultScroll'), $('originalScroll')));
+  }
+  initCatalog();
+  bind();
+})();
+
+</script>
+</body></html>
