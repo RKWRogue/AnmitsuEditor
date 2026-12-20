@@ -1432,9 +1432,9 @@
                   <div class="more-controls">
                     <label>許容ずれ（GOOD 幅、 ±ms） <input type="number" id="margin" value="116" min="1" max="200"
                         step="1"></label>
-                    <label id="shortCnMaxLabel">短CNの上限（ms）<input type="number" id="shortCnMaxMs" value="60" min="1"
+                    <label class="inline"><input type="checkbox" id="shortCnAsTap">短いCNを単ノーツとして扱う</label>
+                    <label id="shortCnMaxLabel">単ノーツとして扱うCNの長さの上限（ms）<input type="number" id="shortCnMaxMs" value="60" min="1"
                         max="180" step="5" disabled></label>
-                    <label class="inline"><input type="checkbox" id="shortCnAsTap">短いCNを単ノーツ扱い</label>
                   </div>
                 </details>
                 <details class="advanced-group">
@@ -1462,7 +1462,7 @@
                   <div class="more-controls">
                     <label>許容割合 (%) <input type="number" id="hamburgerFraction" value="50" min="0" max="100" step="5"
                         title="同レーンのAから次のBまでの時間差の何%までAを上寄せしてよいか"></label>
-                    <label>後続ノーツとの最低間隔 (ms) <input type="number" id="hamburgerWarnMs" value="100" min="0" max="500"
+                    <label>後続ノーツとの最低間隔 (ms) <input type="number" id="hamburgerWarnMs" value="0" min="0" max="500"
                         step="5"></label>
                   </div>
                 </details>
@@ -2293,7 +2293,7 @@
           return aErr - bErr || a - b;
         });
       }
-      const defaults = { marginMs: 116, maxChord: 8, maxSpan: 6, scratchReach: 7, avoidPatterns: false, grid: '8', bpmMultiplier: 1, analysisBpmMultiplier: 1, hamburgerFraction: 0.5, hamburgerWarnMs: 100, shortCnAsTap: false, shortCnMaxMs: 60, autoScratch: false, scratchStrategy: 'auto', scratchMinGapMs: 20, scratchShiftLimitMs: 100, scratchMovePenalty: 1.0, scratchSmooth: true, adjacentScratch: '7S,6S,67S,5S' };
+      const defaults = { marginMs: 116, maxChord: 8, maxSpan: 6, scratchReach: 7, avoidPatterns: false, grid: '8', bpmMultiplier: 1, analysisBpmMultiplier: 1, hamburgerFraction: 0.5, hamburgerWarnMs: 0, shortCnAsTap: false, shortCnMaxMs: 60, autoScratch: false, scratchStrategy: 'auto', scratchMinGapMs: 20, scratchShiftLimitMs: 100, scratchMovePenalty: 1.0, scratchSmooth: true, adjacentScratch: '7S,6S,67S,5S' };
       // 【UIには公開しない無理皿補正パラメータ】
       // scratchShiftLimitMs: 皿・鍵盤を元時刻から動かせる上限（±ms）。GOOD許容幅との小さい方を採用。
       // scratchMinGapMs:     分離した皿と鍵盤に要求する最小時間差（ms）。20msで押せる保証ではない。
