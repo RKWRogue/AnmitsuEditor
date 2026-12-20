@@ -1257,10 +1257,11 @@
       margin-top: 10px
     }
 
-    .technical-details summary {
-      color: #97a9bf;
-      font-size: 12px;
-      cursor: pointer
+    .technical-details .diagnostic-title {
+      color: #cde8ec;
+      font-size: 14px;
+      font-weight: 700;
+      margin: 0 0 7px;
     }
 
     .technical-details .warn {
@@ -1322,7 +1323,7 @@
       flex: 1 1 100%;
     }
 
-    .scratch-dependent>.more-controls {
+    .scratch-dependent > .more-controls {
       margin-top: 0;
       padding-top: 0;
       border-top: 0;
@@ -1406,11 +1407,18 @@
                 <option value="6">6分</option>
               </select>
             </label>
-            <label title="譜面の縦方向の表示間隔を変更します。×2で2倍に広げ、×0.5で半分に狭めます。時間間隔そのものは変わりません。">表示倍率
+            <label title="譜面の縦方向の表示間隔を変更します。×2で2倍に広げ、×0.5で半分に狭めます。">表示倍率
               <select id="bpmMultiplier" style="width:146px">
                 <option value="0.5">×0.5（狭める）</option>
                 <option value="1" selected>×1（通常）</option>
                 <option value="2">×2（広げる）</option>
+              </select>
+            </label>
+            <label title="餡蜜を生成するリズム基準を原曲BPMの何倍で解釈するか選びます。">見なしBPM
+              <select id="analysisBpmMultiplier" style="width:120px">
+                <option value="0.5">×0.5</option>
+                <option value="1" selected>×1（通常）</option>
+                <option value="2">×2</option>
               </select>
             </label>
           </div>
@@ -1552,6 +1560,10 @@
     <details class="extras-panel" id="detailsPanel">
       <summary id="warningSummary">詳しい生成結果・注意点を確認</summary>
       <div class="extras-inner">
+        <section class="technical-details" aria-label="診断メッセージ">
+          <h3 class="diagnostic-title">診断メッセージ</h3>
+          <div id="warnings" class="warn" role="status">譜面を選択してください。</div>
+        </section>
         <div class="review-tools" id="reviewTools">
           <div class="review-top"><strong>確認・微調整したいノーツ</strong><span class="tiny" id="reviewCount"></span></div>
           <div class="review-controls"><select id="reviewType" aria-label="確認対象">
@@ -1565,10 +1577,6 @@
               class="ghost small" type="button">次 →</button></div>
           <div id="reviewItem" class="review-item">生成後に確認対象を表示します。</div>
         </div>
-        <details class="technical-details">
-          <summary>診断メッセージ</summary>
-          <div id="warnings" class="warn" role="status">譜面を選択してください。</div>
-        </details>
         <div id="statsDetail" hidden></div>
       </div>
     </details>
@@ -1585,7 +1593,7 @@
       </div>
     </details>
     <footer class="rights-footer">
-      <strong>餡蜜工房</strong> — 非公式　餡蜜手法研究支援ツール（2026 餡蜜工房 / るーく）<br>
+      <strong>餡蜜工房</strong> — 餡蜜手法研究支援ツール（2026 餡蜜工房 / るーく）<br>
       譜面情報の出典：<a href="https://textage.cc/score/" rel="noopener noreferrer" target="_blank">Textage</a> 様<br>
       beatmania IIDX は、株式会社コナミデジタルエンタテインメントの商標または登録商標です。<br>
       beatmania IIDX および関連するゲーム・楽曲・譜面等の権利はそれぞれの権利者に帰属します。<br>
@@ -2226,11 +2234,10 @@
         return out;
       }
       // Eighth notes: 48 ticks; sixth notes: 64 ticks (6 notes per 4/4 measure).
-      // User-facing DISPLAY multiplier: x2 doubles chart height and halves
-      // the notated target grid spacing (twice as many timing slots).
-      // Physical judgment timestamps and BPM are unchanged.
+      // The display magnification only changes drawing scale; it must never
+      // change actual BPM, note positions or anmitsu timing targets.
       function musicalBPM(chart, opts = {}) {
-        return chart.meta.bpm * (Number(opts.bpmMultiplier) || 1);
+        return chart.meta.bpm;
       }
       // Empirical "hamburger" safety model. Defaults are adjustable and do not
       // imply an exact simulation of IIDX's internal note-assignment judgments.
@@ -2252,7 +2259,7 @@
         if (!next) return null;
         const safeFraction = Math.max(0, Math.min(1, Number(fraction)));
         const maxTarget = n.ms + (next.ms - n.ms) * safeFraction;
-        if (targetMs <= maxTarget + 1e-7) return null;
+        if (targetMs < maxTarget - 1e-7) return null;
         return {
           nextId: next.id, nextBar: next.bar, nextMs: next.ms,
           separationMs: next.ms - n.ms, maxTargetMs: maxTarget, fraction: safeFraction
@@ -2270,10 +2277,11 @@
           separationMs: next.ms - n.ms, remainingMs, warningLeadMs: Number(warningLeadMs)
         };
       }
+      // Musical subdivision is determined by the independent analysis-BPM basis.
+      // Display magnification (bpmMultiplier) must NEVER affect optimization.
       function gridStep(opts = {}) {
         const base = String(opts.grid || '8') === '6' ? 64 : 48;
-        const factor = Number(opts.bpmMultiplier) || 1;
-        return base / factor;
+        return base / Number(opts.analysisBpmMultiplier ?? 1);
       }
       function gridTargets(chart, n, opts = {}) {
         const start = chart.startTicks[n.bar], t = n.tick, step = gridStep(opts);
@@ -2285,7 +2293,7 @@
           return aErr - bErr || a - b;
         });
       }
-      const defaults = { marginMs: 116, maxChord: 8, maxSpan: 6, scratchReach: 7, avoidPatterns: false, grid: '8', bpmMultiplier: 1, hamburgerFraction: 0.5, hamburgerWarnMs: 100, shortCnAsTap: false, shortCnMaxMs: 60, autoScratch: false, scratchStrategy: 'auto', scratchMinGapMs: 20, scratchShiftLimitMs: 100, scratchMovePenalty: 1.0, scratchSmooth: true, adjacentScratch: '7S,6S,67S,5S' };
+      const defaults = { marginMs: 116, maxChord: 8, maxSpan: 6, scratchReach: 7, avoidPatterns: false, grid: '8', bpmMultiplier: 1, analysisBpmMultiplier: 1, hamburgerFraction: 0.5, hamburgerWarnMs: 100, shortCnAsTap: false, shortCnMaxMs: 60, autoScratch: false, scratchStrategy: 'auto', scratchMinGapMs: 20, scratchShiftLimitMs: 100, scratchMovePenalty: 1.0, scratchSmooth: true, adjacentScratch: '7S,6S,67S,5S' };
       // 【UIには公開しない無理皿補正パラメータ】
       // scratchShiftLimitMs: 皿・鍵盤を元時刻から動かせる上限（±ms）。GOOD許容幅との小さい方を採用。
       // scratchMinGapMs:     分離した皿と鍵盤に要求する最小時間差（ms）。20msで押せる保証ではない。
@@ -2350,7 +2358,10 @@
         }
         for (const n of movable) {
           const originalTick = chart.startTicks[n.bar] + n.tick;
-          const regular16 = Math.abs(n.tick / 24 - Math.round(n.tick / 24)) < 1e-8;
+          // Under x2, a chart's 32nd notes correspond to perceived 16ths.
+          // Under x0.5, its eighth notes correspond to perceived 16ths.
+          const perceived16Step = 24 / Number(opts.analysisBpmMultiplier);
+          const regular16 = Math.abs(n.tick / perceived16Step - Math.round(n.tick / perceived16Step)) < 1e-8;
           const possible = [];
           for (const targetTick of gridTargets(chart, n, opts)) {
             const targetMs = beatToMs(chart, targetTick / 96), error = targetMs - n.ms, targetBeat = targetTick / 96;
@@ -2379,7 +2390,7 @@
         function valid(n, target) {
           if (!validBasic(n, target)) return false;
           const cfg = choices.get(n.id);
-          if (!cfg || String(opts.grid) !== '8' || Number(opts.bpmMultiplier) !== 1 || !cfg.regular16 || target < n.ms || opts.avoidPatterns === false) return true;
+          if (!cfg || String(opts.grid) !== '8' || !cfg.regular16 || target < n.ms || opts.avoidPatterns === false) return true;
           // For 16ths, upward merging is an EXCEPTION for undesirable chords,
           // NOT a general fallback for a same-lane collision on the earlier line.
           const down = cfg.possible.find(t => t < n.ms);
@@ -2471,7 +2482,7 @@
           const down = cfg.possible.find(t => t < n.ms && validBasic(n, t));
           const up = cfg.possible.find(t => t > n.ms && validBasic(n, t));
           let target = null;
-          if (String(opts.grid) === '8' && Number(opts.bpmMultiplier) === 1 && cfg.regular16) {
+          if (String(opts.grid) === '8' && cfg.regular16) {
             if (down !== undefined) {
               target = down;
               if (up !== undefined && opts.avoidPatterns !== false) {
@@ -2982,6 +2993,7 @@
         opts.grid = String(opts.grid);
         if (!['6', '8'].includes(opts.grid)) throw Error('格子は8分か6分を選択してください');
         if (![.5, 1, 2].includes(Number(opts.bpmMultiplier))) throw Error('表示倍率が無効です');
+        if (![.5, 1, 2].includes(Number(opts.analysisBpmMultiplier))) throw Error('見なしBPMの倍率が無効です');
         const discardSet = new Set((opts.skipIds || []).map(Number));
         if (!Number.isFinite(opts.marginMs) || opts.marginMs <= 0) throw Error('許容ずれは0より大きくしてください');
         const limits = rangeBounds(chart, range);
@@ -2990,12 +3002,12 @@
         if (selected.length > 3200) throw Error('自動生成対象が高密度すぎます（3200ノーツ超）。サポート対象外です');
         // At every point between two sixth-note grid lines, the worst-case offset
         // is half the interval: 20000 / effectiveBPM ms. Reserve ~20ms of GOOD slack.
-        const effectiveBPM = (chart.tempo?.bpmMin || chart.meta.bpm) * (Number(opts.bpmMultiplier) || 1);
+        const effectiveBPM = (chart.tempo?.bpmMin || chart.meta.bpm) * Number(opts.analysisBpmMultiplier);
         const maxSixthError = 20000 / effectiveBPM;
         const safetyAllowance = Math.min(opts.marginMs, 116.67 - 20);
         const variableTempo = !!chart.tempo?.events?.length;
         const safetyWarning = opts.grid === '6' && maxSixthError > safetyAllowance + 1e-9
-          ? (variableTempo ? `低BPM区間では6分格子への移動量が大きくなります（最小BPM換算で最大約${maxSixthError.toFixed(1)}ms）。許容幅を超えるノーツの自動移動は見送ります。` : `譜面のBPMが十分速くないため、6分餡蜜を自動適用できません。実効BPM ${effectiveBPM.toFixed(1)} では最大ずれ約${maxSixthError.toFixed(1)}ms、推奨上限 ${safetyAllowance.toFixed(1)}ms です。譜面の表示倍率を確認するか、8分餡蜜を選択してください。`) : null;
+          ? (variableTempo ? `低BPM区間では6分格子への移動量が大きくなります（最小BPM換算で最大約${maxSixthError.toFixed(1)}ms）。許容幅を超えるノーツの自動移動は見送ります。` : `譜面のBPMが十分速くないため、6分餡蜜を自動適用できません。見なしBPM ${effectiveBPM.toFixed(1)} では最大ずれ約${maxSixthError.toFixed(1)}ms、推奨上限 ${safetyAllowance.toFixed(1)}ms です。8分餡蜜を選択してください。`) : null;
         if (safetyWarning && !chart.tempo?.events?.length) {
           const unchanged = chart.notes.map(n => ({ ...n, atMs: n.ms, skipped: discardSet.has(n.id) }));
           const selectedFull = chart.notes.filter(n => n.kind === 'tap' && isInRange(n, limits));
@@ -3283,6 +3295,21 @@
         }
         return best;
       }
+      // 自動生成時のハンバーガー理論（許容割合）と、手動編集時の後続接近警告を併用。
+      // 許容割合の境界ぴったりでも警告する。
+      function noteHamburgerRisk(n, targetMs, opts = result?.options || getOptions()) {
+        if (!chart || !n || n.kind !== 'tap') return null;
+        const fraction = E.hamburgerAutoRisk(chart, n, targetMs, opts.hamburgerFraction);
+        if (fraction) return { ...fraction, type: 'fraction' };
+        const distance = E.hamburgerRisk(chart, n, targetMs, opts.hamburgerWarnMs);
+        return distance ? { ...distance, type: 'distance' } : null;
+      }
+      function hamburgerRiskDescription(risk) {
+        if (risk.type === 'fraction') {
+          return `同レーン後続 #${risk.nextId} に対する上寄せが許容割合 ${Number((risk.fraction * 100).toFixed(2))}% 以上になっています`;
+        }
+        return `同レーン後続 #${risk.nextId} との残り時間が警告距離以下になっています`;
+      }
       function airRiskDescription(risk) {
         return risk.origin === 'ホールド中'
           ? '元譜面の同レーンのCN/BSS保持区間と重なっています'
@@ -3291,6 +3318,7 @@
 
       const view = { width: 600, pad: 48, step: 26, keyWidth: 23, scratchWidth: 44, scratchSlot: 46, gutter: 50, barGap: 20, top: 39 };
       const number = id => Number($(id).value);
+      let appliedRange = { startBar: 1, endBar: 4 }; // 入力中の値と確定済み表示範囲を分離
       function message(text, type = '') {
         const el = $('message');
         el.textContent = text;
@@ -3303,7 +3331,7 @@
       function getOptions() {
         return {
           ...E.defaults, marginMs: number('margin'), grid: $('gridMode').value,
-          bpmMultiplier: number('bpmMultiplier'), maxChord: 8, maxSpan: 6, scratchReach: 7, avoidPatterns: false, scratchSmooth: true,
+          bpmMultiplier: number('bpmMultiplier'), analysisBpmMultiplier: number('analysisBpmMultiplier'), maxChord: 8, maxSpan: 6, scratchReach: 7, avoidPatterns: false, scratchSmooth: true,
           hamburgerFraction: number('hamburgerFraction') / 100, hamburgerWarnMs: number('hamburgerWarnMs'),
           shortCnAsTap: $('shortCnAsTap').checked, shortCnMaxMs: number('shortCnMaxMs'),
           autoScratch: $('autoScratch').checked, scratchStrategy: $('scratchStrategy').value,
@@ -3324,11 +3352,13 @@
       function setRange(r) {
         $('startBar').value = r.startBar;
         $('endBar').value = r.endBar;
+        appliedRange = { startBar: Number(r.startBar), endBar: Number(r.endBar) };
       }
       function setOptions(opts) {
         $('margin').value = opts.marginMs ?? E.defaults.marginMs;
         $('gridMode').value = String(opts.grid ?? E.defaults.grid);
         $('bpmMultiplier').value = String(opts.bpmMultiplier ?? 1);
+        $('analysisBpmMultiplier').value = String(opts.analysisBpmMultiplier ?? E.defaults.analysisBpmMultiplier);
         $('hamburgerFraction').value = Math.round(100 * (opts.hamburgerFraction ?? E.defaults.hamburgerFraction));
         $('hamburgerWarnMs').value = opts.hamburgerWarnMs ?? E.defaults.hamburgerWarnMs;
         $('shortCnAsTap').checked = !!opts.shortCnAsTap;
@@ -3462,8 +3492,7 @@
         if (end < start) end = start;
         const cap = Number($('maxVisibleBars').value);
         if (end - start + 1 > cap) end = Math.min(max, start + cap - 1);
-        $('startBar').value = start;
-        $('endBar').value = end;
+        setRange({ startBar: start, endBar: end });
 
       }
       function scrollToStart() {
@@ -3504,7 +3533,10 @@
       function updateRangeFrom(field) {
         if (!chart) return;
         const val = $(field).value;
-        if (val === '' || !Number.isFinite(Number(val))) return;
+        if (val === '' || !Number.isFinite(Number(val))) {
+          setRange(appliedRange); // 空欄・無効値では表示範囲を変更しない
+          return;
+        }
         const max = chart.meta.measure, cap = Math.min(32, Math.max(1, Math.round(number('maxVisibleBars')) || 4));
         let start = Math.min(max, Math.max(0, Math.round(number('startBar')) || 0));
         let end = Math.min(max, Math.max(0, Math.round(number('endBar')) || 0));
@@ -3518,8 +3550,9 @@
         else if (field === 'maxVisibleBars') {
           if (end - start + 1 > cap) end = Math.min(max, start + cap - 1);
         }
-        $('startBar').value = start;
-        $('endBar').value = end;
+        const changed = start !== appliedRange.startBar || end !== appliedRange.endBar;
+        setRange({ startBar: start, endBar: end });
+        if (!changed) return;
 
         // 表示する小節を手動で変更したら、巡回ハイライトを解除する。
         clearReviewFocus();
@@ -3527,7 +3560,7 @@
         rebuildCurrent({ scroll: true });
       }
       // 別の楽曲へ切り替えるときの状態初期化。
-      function setSource(data, displayName = '') {
+      function setSource(data, displayName = '', analysisBpmMultiplier = 1) {
         clearReviewFocus();
         chartDisplayName = displayName || data?.meta?.title || '';
         sourceChart = data;
@@ -3556,7 +3589,7 @@
         updateExportLabel();
         $('showDeltas').checked = true;
         setRange({ startBar: start, startBeat: 0, endBar: end, endBeat: E.beatsInBar(chart, end) });
-        setOptions(E.defaults);
+        setOptions({ ...E.defaults, analysisBpmMultiplier });
         selectedId = null;
         setButtons();
         rebuildCurrent({ scroll: true });
@@ -3593,7 +3626,7 @@
           }
         }
         try {
-          setSource(found.chart, found.label || `${found.title}(${found.difficulty})`);
+          setSource(found.chart, found.label || `${found.title}(${found.difficulty})`, found.analysisBpmMultiplier ?? 1);
           activeSongId = id;
           $('songSelect').value = id;
         } catch (e) {
@@ -3610,8 +3643,7 @@
         const step = 1;
         const max = chart.meta.measure;
         const start = Math.max(0, Math.min(max - width + 1, number('startBar') + step * direction));
-        $('startBar').value = start;
-        $('endBar').value = start + width - 1;
+        setRange({ startBar: start, endBar: start + width - 1 });
         clearReviewFocus();
         rebuildCurrent({ scroll: true });
       }
@@ -3807,6 +3839,8 @@
           }
           air.querySelectorAll('[data-air-label]').forEach(x => x.remove());
         }
+        // 短CNの「短」印は編集画面だけの補助表示。PNGでは通常ノーツと同じ姿にする。
+        clone.querySelectorAll('[data-short-cn-label]').forEach(x => x.remove());
         clone.querySelectorAll('[data-review-focus]').forEach(x => x.remove());
         // 編集画面の「移動ノーツ＝緑枠」「選択中＝黄色枠」は譜面画像に出さない。
         // 空押しも上の処理で通常のノーツと同じ輪郭に統一済み。
@@ -3865,7 +3899,7 @@
         ctx.fillText(name, margin, 31, width - 2 * margin);
         ctx.fillStyle = '#b9c9e5';
         ctx.font = '12px system-ui, sans-serif';
-        ctx.fillText(`${activePlayOption} / BPM ${E.bpmLabel(chart)} / 表示×${result.options.bpmMultiplier || 1} / ${result.options.grid || '8'}分餡蜜 / ${result.range.startBar}〜${result.range.endBar}小節`, margin, 52, width - 2 * margin);
+        ctx.fillText(`${activePlayOption} / BPM ${E.bpmLabel(chart)} / 見なし×${result.options.analysisBpmMultiplier ?? 1} / 表示×${result.options.bpmMultiplier || 1} / ${result.options.grid || '8'}分餡蜜 / ${result.range.startBar}〜${result.range.endBar}小節`, margin, 52, width - 2 * margin);
         for (let i = 0; i < svgs.length; i++) {
           const x = margin + i * (blockW + gap);
           ctx.font = 'bold 15px system-ui, sans-serif';
@@ -3973,7 +4007,8 @@
         return (rounded >= 0 ? '+' : '') + String(rounded === 0 ? 0 : rounded);
       }
       function hueFor(key, kind) {
-        if (kind !== 'tap') return '#a784ed';
+        // CN/BSSの端点：白鍵は白、黒鍵・皿は従来の紫。
+        if (kind !== 'tap') return key !== 0 && key % 2 === 1 ? '#e9f2ff' : '#a784ed';
         if (key === 0) return '#efb46b';
         return key % 2 === 0 ? '#5894ea' : '#e9f2ff';
       }
@@ -3997,21 +4032,37 @@
               el('rect', { x: 8, y: y1, width: view.width - 16, height: y2 - y1, fill: '#000000', 'fill-opacity': 0.48, 'pointer-events': 'none', class: 'range-dim' }, svg);
             }
           }
-          // User-facing x2 stretches the displayed measure; musical quarter notes
-          // remain at their native chart tick locations.
-          const step = 1;
-          for (let beat = 0; beat <= b.len + 1e-7; beat += step) {
+          // Source measures and their quarter-beat positions are always unchanged.
+          // x2 adds dashed half-beat guide lines. x0.5 de-emphasizes every other
+          // source beat, but never moves a measure boundary or its number.
+          const analysisScale = Number(result.options.analysisBpmMultiplier ?? 1);
+          for (let beat = 0; beat <= b.len + 1e-7; beat += 1) {
             const yy = b.y + b.h - beat * b.h / b.len;
-            el('line', { x1: 12, x2: view.width - 12, y1: yy, y2: yy, stroke: beat === 0 ? '#8ca2c5' : '#445777', 'stroke-width': beat === 0 ? 1.6 : 0.7, 'pointer-events': 'none' }, svg);
+            const weakBeat = analysisScale === .5 && Math.round(beat) % 2 === 1;
+            el('line', { x1: 12, x2: view.width - 12, y1: yy, y2: yy,
+              stroke: beat === 0 ? '#8ca2c5' : '#445777', 'stroke-width': beat === 0 ? 1.6 : .7,
+              ...(weakBeat ? { 'stroke-dasharray': '4 4' } : {}), 'pointer-events': 'none', class: 'source-beat-line' }, svg);
           }
-          // Show the chosen rhythm grid, not just the eighth-note grid.
+          if (analysisScale === 2) {
+            for (let beat = .5; beat < b.len - 1e-7; beat += 1) {
+              const yy = b.y + b.h - beat * b.h / b.len;
+              el('line', { x1: 12, x2: view.width - 12, y1: yy, y2: yy,
+                stroke: '#557c96', 'stroke-width': .7, 'stroke-dasharray': '5 3',
+                'pointer-events': 'none', class: 'analysis-beat-line' }, svg);
+            }
+          }
+          // Additional small subdivisions for the selected 8th/6th anmitsu grid.
           const gStep = E.gridStep(result.options) / 96;
           const first = Math.ceil((b.startBeat + 1e-7) / gStep) * gStep;
           for (let globalBeat = first; globalBeat < b.startBeat + b.len - 1e-7; globalBeat += gStep) {
             const beat = globalBeat - b.startBeat;
             if (Math.abs(beat - Math.round(beat)) < 1e-7) continue;
+            // Half-beat guides are already drawn in the x2 view.
+            if (analysisScale === 2 && Math.abs(beat * 2 - Math.round(beat * 2)) < 1e-7) continue;
             const yy = b.y + b.h - beat * b.h / b.len;
-            el('line', { x1: 12, x2: view.width - 12, y1: yy, y2: yy, stroke: '#3e6580', 'stroke-width': .7, 'stroke-dasharray': '3 3', 'pointer-events': 'none' }, svg);
+            el('line', { x1: 12, x2: view.width - 12, y1: yy, y2: yy,
+              stroke: '#3e6580', 'stroke-width': .7, 'stroke-dasharray': '2 5',
+              'pointer-events': 'none', class: 'anmitsu-grid-line' }, svg);
           }
           // Bar numbers have their own margin, beyond the right scratch lane.
           el('text', { x: view.width - 19, y: b.y + b.h - 7, fill: '#b9cbea', 'font-size': 11, 'text-anchor': 'middle', 'font-weight': 700, 'pointer-events': 'none', class: 'bar-number' }, svg, String(b.bar));
@@ -4047,7 +4098,8 @@
           if (z <= a) continue;
           const y1 = yFromMs(E.beatToMs(chart, a)), y2 = yFromMs(E.beatToMs(chart, z));
           const x = laneX(h.side, h.key);
-          el('rect', { x: x + view.keyWidth * .23, y: Math.min(y1, y2), width: view.keyWidth * .54, height: Math.max(2, Math.abs(y1 - y2)), fill: '#a784ed', 'fill-opacity': .45, stroke: '#bca7ff', 'stroke-width': .5, 'pointer-events': 'none' }, svg);
+          const whiteCn = h.key !== 0 && h.key % 2 === 1;
+          el('rect', { x: x + view.keyWidth * .23, y: Math.min(y1, y2), width: view.keyWidth * .54, height: Math.max(2, Math.abs(y1 - y2)), fill: whiteCn ? '#e9f2ff' : '#a784ed', 'fill-opacity': whiteCn ? .72 : .45, stroke: whiteCn ? '#ffffff' : '#bca7ff', 'stroke-width': .5, 'pointer-events': 'none', class: 'hold-body' }, svg);
         }
       }
       // 元譜面と餡蜜後の譜面のノーツを描画。
@@ -4077,19 +4129,19 @@
             'stroke-dasharray': isAir ? '2 1' : isDiscarded ? '3 2' : 'none', 'stroke-width': isAir ? 2.2 : isDiscarded ? 2 : selected ? 2.6 : 1.2, ...(isAir ? { 'data-air-rect': 'true' } : {}), ...(after && !isAir && Math.abs(dy) > 1e-6 ? { 'data-moved-note': 'true' } : {}), ...(selected ? { 'data-selected-note': 'true' } : {}), opacity
           }, group);
           if (isAir) el('text', { x: x + w / 2, y: y + 3, 'text-anchor': 'middle', 'font-size': 9, 'font-weight': 'bold', fill: '#e5fff5', 'pointer-events': 'none', 'data-air-label': 'true' }, group, '空');
-          if (after && n.shortCnTap) el('text', { x: x + w / 2, y: y + 3, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 'bold', fill: '#30413f', 'pointer-events': 'none' }, group, '短');
+          if (after && n.shortCnTap) el('text', { x: x + w / 2, y: y + 3, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 'bold', fill: '#30413f', 'pointer-events': 'none', 'data-short-cn-label': 'true' }, group, '短');
           if (n.kind !== 'tap' && !isAir) el('text', { x: x + w / 2, y: y + 3, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 'bold', fill: '#150d31', 'pointer-events': 'none' }, group, n.kind === 'hold-start' ? 'C' : 'E');
           if (after && active && !isAir && !n.skipped) {
             const txt = formatDelta(dy);
             el('text', { x: x + w / 2, y: y - 7, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: deltaColor(dy, result.options.marginMs), 'pointer-events': 'none', 'paint-order': 'stroke', 'stroke': '#10192b', 'stroke-width': 2.6, class: 'note-delta', display: $('showDeltas').checked ? 'inline' : 'none' }, group, txt);
           }
-          const risk = after && active && !isAir && !n.skipped ? E.hamburgerRisk(chart, n, n.atMs, result.options.hamburgerWarnMs) : null;
+          const risk = after && active && !isAir && !n.skipped ? noteHamburgerRisk(n, n.atMs) : null;
           if (risk) {
             const badge = el('g', { 'data-export-hide': 'true', 'pointer-events': 'none' }, group);
             el('circle', { cx: x + w - 2, cy: y - 5, r: 5, fill: '#ef915c', stroke: '#44251f', 'stroke-width': .7 }, badge);
             el('text', { x: x + w - 2, y: y - 2.6, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 'bold', fill: '#20151b' }, badge, '!');
           }
-          el('title', {}, group, noteTooltip(n, after) + (airWarning ? '\n⚠ 空押し注意：' + airRiskDescription(airWarning) : '') + (risk ? '\n⚠ ハンバーガー理論に抵触する可能性：後続ノーツ #' + risk.nextId + 'と判定幅重複' : ''));
+          el('title', {}, group, noteTooltip(n, after) + (airWarning ? '\n⚠ 空押し注意：' + airRiskDescription(airWarning) : '') + (risk ? '\n⚠ ハンバーガー理論：' + hamburgerRiskDescription(risk) : ''));
         }
       }
       // The result-only vertical rail edits disjoint or overlapping source-time masks.
@@ -4298,11 +4350,24 @@
         const limits = E.rangeBounds(chart, result.range);
         return result.notes.filter(n => n.kind === 'tap' && E.isInRange(n, limits));
       }
+      // 表示専用。実BPMの時間軸は変更せず、見なし倍率による数字だけ付記。
+      function chartBpmDisplayLabel() {
+        if (!chart) return '-';
+        const normal = E.bpmLabel(chart);
+        const mul = Number($('analysisBpmMultiplier').value || 1);
+        if (mul === 1 || !Number.isFinite(mul)) return normal;
+        const format = value => String(Number((Number(value) * mul).toFixed(3)));
+        const tempo = chart.tempo;
+        const perceived = tempo && Math.abs(tempo.bpmMax - tempo.bpmMin) >= 1e-7
+          ? `${format(tempo.bpmMin)}〜${format(tempo.bpmMax)}（メイン：${format(tempo.mainBpm)}）`
+          : format(chart.meta.bpm);
+        return `${normal}／見なし：${perceived}`;
+      }
       function stats() {
         if (!generated) {
           const meta = chart.meta;
           $('stats').innerHTML = '<table class="summary-table"><tbody>' + [
-            ['曲名', chartDisplayName || meta.title || '-'], ['オプション', activePlayOption], ['BPM', E.bpmLabel(chart)],
+            ['曲名', chartDisplayName || meta.title || '-'], ['オプション', activePlayOption], ['BPM', chartBpmDisplayLabel()],
             ['総ノーツ数', String(meta.notesAdvertised)]
           ].map(([k, v]) => `<tr><td>${escapeHTML(k)}</td><td>${escapeHTML(v)}</td></tr>`).join('') + '</tbody></table>';
           $('statsDetail').textContent = '';
@@ -4316,15 +4381,15 @@
         const over = ns.filter(n => Math.abs(delta(n)) > margin + 0.001), avg = ns.length ? ns.reduce((a, n) => a + Math.abs(delta(n)), 0) / ns.length : 0;
         const strikes = E.countStrikes(ns.map(n => ({ ...n, ms: n.atMs })));
         const at = chart.meta, hard = E.countHardPatterns(result.notes.filter(n => n.kind !== 'hold-end' && E.isInRange(n, E.rangeBounds(chart, result.range))), true), originalStrikes = E.countStrikes(ns.map(n => ({ ...n, ms: n.ms }))), originalGrid = ns.filter(n => E.gridAligned(chart, n.beat, n.bar, 1e-6, result.options)).length, marginBadge = `<span class="pill">最大ずれ <strong>${Math.max(0, ...ns.map(n => Math.abs(delta(n)))).toFixed(1)} ms</strong></span>`;
-        const displayRows = [['曲名', chartDisplayName || at.title || '-'], ['オプション', activePlayOption], ['BPM', E.bpmLabel(chart)], ['総ノーツ数', String(at.notesAdvertised)]];
+        const displayRows = [['曲名', chartDisplayName || at.title || '-'], ['オプション', activePlayOption], ['BPM', chartBpmDisplayLabel()], ['総ノーツ数', String(at.notesAdvertised)]];
         $('stats').innerHTML = '<table class="summary-table"><tbody>' + displayRows.map(([k, v]) => `<tr><td>${escapeHTML(k)}</td><td>${escapeHTML(v)}</td></tr>`).join('') + '</tbody></table>';
         $('statsDetail').textContent = '';
         const air = [...currentAirNotes().values()].filter(airInRange), unsafe = air.filter(n => airRisk(n));
 
         const warns = [...chart.warnings];
-        const risks = ns.map(n => ({ n, risk: E.hamburgerRisk(chart, n, n.atMs, result.options.hamburgerWarnMs) })).filter(x => x.risk);
+        const risks = ns.map(n => ({ n, risk: noteHamburgerRisk(n, n.atMs) })).filter(x => x.risk);
         if (unsafe.length) warns.unshift(`空押し注意：元譜面の同レーンの実ノーツ（捨て指定を含む）と±${number('airWarnMs')}ms以内、またはCN/BSS保持区間にある空押しが ${unsafe.length} 個あります。赤枠の空押しをご確認ください。`);
-        if (risks.length) warns.unshift(`ハンバーガー理論に抵触している可能性があります：${risks.length}ノーツ（${risks.slice(0, 5).map(x => '#' + x.n.id + ' → #' + x.risk.nextId).join('、')}${risks.length > 5 ? ' ほか' : ''}）。同一レーンの後続ノーツとの残り時間が警告距離以下になっています。`);
+        if (risks.length) warns.unshift(`ハンバーガー理論に抵触している可能性があります：${risks.length}ノーツ（${risks.slice(0, 5).map(x => '#' + x.n.id + ' → #' + x.risk.nextId).join('、')}${risks.length > 5 ? ' ほか' : ''}）。許容割合の境界以上の上寄せ、または後続ノーツへの接近を検出しました。`);
         if (at.notesAdvertised && chart.statistics.decoded !== at.notesAdvertised) warns.unshift(`ノーツ数の照合: ページ記載数${at.notesAdvertised} / 復元数${chart.statistics.decoded}。譜面解読の完全性を確認してください。`);
         if (result.safetyWarning) warns.unshift(result.safetyWarning);
         if (result.hamburgerRollback?.count) warns.unshift(`ハンバーガー理論の最終確認：${result.hamburgerRollback.count}ノーツを元の時刻へ戻しました（上寄せ・後続ノーツへの接近を検出）。`);
@@ -4364,7 +4429,7 @@
         for (const n of map.values()) {
           if (n.kind !== 'tap' || n.skipped) continue;
           const d = n.atMs - n.ms;
-          const risk = E.hamburgerRisk(chart, n, n.atMs, result.options.hamburgerWarnMs);
+          const risk = noteHamburgerRisk(n, n.atMs);
           const reasons = [];
           if (risk) reasons.push('ハンバーガー理論への抵触のおそれ');
           if (Math.abs(d) > margin + .001) reasons.push('許容ずれ超過');
@@ -4478,12 +4543,12 @@
         }
         $('toggleSkip').disabled = !active;
         $('toggleSkip').textContent = note.skipped ? '捨てを解除' : '捨てノーツにする';
-        const hamburger = note.skipped ? null : E.hamburgerRisk(chart, note, note.atMs, result.options.hamburgerWarnMs);
+        const hamburger = note.skipped ? null : noteHamburgerRisk(note, note.atMs);
         if (hamburger) {
           const w = document.createElement('p');
           w.style.color = '#ffb78a';
           w.style.fontWeight = '700';
-          w.textContent = `⚠ ハンバーガー理論に抵触している可能性があります（同レーン後続 #${hamburger.nextId} との間隔 ${hamburger.separationMs.toFixed(1)}ms）。自動生成時の制約と手動警告は、それぞれ別の閾値で判定します。`;
+          w.textContent = `⚠ ハンバーガー理論に抵触している可能性があります（${hamburgerRiskDescription(hamburger)}）。`;
           $('selectedInfo').appendChild(w);
         }
         if (Math.abs(d) > number('margin')) {
@@ -4702,8 +4767,8 @@
           checkpoint(before);
           const n = result.notes.find(n => n.id === id);
           const airWarning = n.kind === 'air' ? airRisk(n) : null;
-          const risk = n.kind === 'air' || n.skipped ? null : E.hamburgerRisk(chart, n, n.atMs, result.options.hamburgerWarnMs);
-          message(airWarning ? `⚠ この空押しは${airRiskDescription(airWarning)}。実機での巻き込みに注意してください。` : risk ? `⚠ ハンバーガー理論に抵触している可能性があります：後続ノーツ #${risk.nextId} と判定幅が重なります。` : 'ノーツを移動しました。', airWarning || risk ? 'warning' : 'success');
+          const risk = n.kind === 'air' || n.skipped ? null : noteHamburgerRisk(n, n.atMs);
+          message(airWarning ? `⚠ この空押しは${airRiskDescription(airWarning)}。実機での巻き込みに注意してください。` : risk ? `⚠ ハンバーガー理論に抵触している可能性があります：${hamburgerRiskDescription(risk)}。` : 'ノーツを移動しました。', airWarning || risk ? 'warning' : 'success');
         }
         else pickNote(id);
       }
@@ -4802,10 +4867,27 @@
           checkpoint(before);
           message('表示範囲の打鍵時刻を元譜面に戻しました。範囲を切り替えても維持されます。', 'success');
         });
-        for (const id of ['startBar', 'endBar', 'maxVisibleBars']) {
-          $(id).addEventListener('input', () => updateRangeFrom(id));
+        // 数値編集中は描画を変えず、Enter またはフォーカス移動（change）時に確定。
+        for (const id of ['startBar', 'endBar']) {
+          $(id).addEventListener('change', () => updateRangeFrom(id));
+          $(id).addEventListener('keydown', e => {
+            if (e.key !== 'Enter' || e.isComposing) return;
+            e.preventDefault();
+            updateRangeFrom(id);
+            $(id).blur();
+          });
         }
-        for (const id of ['margin', 'gridMode', 'bpmMultiplier', 'hamburgerFraction', 'hamburgerWarnMs',
+        $('maxVisibleBars').addEventListener('change', () => updateRangeFrom('maxVisibleBars'));
+        // Display magnification must not invalidate or recompute generated notes.
+        $('bpmMultiplier').addEventListener('change', () => {
+          if (!chart) return;
+          const zoom = number('bpmMultiplier');
+          if (autoBaseline) autoBaseline.options = { ...autoBaseline.options, bpmMultiplier: zoom };
+          if (result) result.options = { ...result.options, bpmMultiplier: zoom };
+          rebuildCurrent({ scroll: false });
+          message(`表示倍率を×${zoom}に変更しました。餡蜜の打鍵時刻は変更していません。`, 'success');
+        });
+        for (const id of ['margin', 'gridMode', 'analysisBpmMultiplier', 'hamburgerFraction', 'hamburgerWarnMs',
           'shortCnAsTap', 'shortCnMaxMs', 'autoScratch', 'scratchStrategy', 'adjacentScratch']) {
           $(id).addEventListener('change', () => {
             if (id === 'shortCnAsTap') updateShortCnControl();
@@ -4830,8 +4912,8 @@
           const note = result.notes.find(n => n.id === selectedId);
           if (!note) return;
           changeNote(selectedId, note.ms + number('deltaInput'));
-          const risk = note.skipped ? null : E.hamburgerRisk(chart, note, note.atMs, result.options.hamburgerWarnMs);
-          message(risk ? `⚠ ハンバーガー理論に抵触している可能性があります：後続ノーツ #${risk.nextId} と判定幅が重なります。` : '指定したずれ量を適用しました。', risk ? 'warning' : 'success');
+          const risk = note.skipped ? null : noteHamburgerRisk(note, note.atMs);
+          message(risk ? `⚠ ハンバーガー理論に抵触している可能性があります：${hamburgerRiskDescription(risk)}。` : '指定したずれ量を適用しました。', risk ? 'warning' : 'success');
         });
         $('resetNote').addEventListener('click', () => {
           if (selectedId == null) return;
